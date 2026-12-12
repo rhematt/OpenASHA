@@ -1,5 +1,13 @@
 # OpenASHA
 
+## Native preview
+
+The `native/rust-c` branch contains the new [Windows app](native/README.md) and [build instructions](native/DEVELOPMENT.md). The playback, pairing, media control, service and installer code runs in Rust and C. The native build uses the original icon and project license. It has its own app folder, startup shortcut and saved sets.
+
+**Bilateral playback verified on one Windows 11 handheld.** The listener heard a four-second melody in both Oticon Real 1 aids at 30% using the built-in MT7922 and the existing radio helper. See the [validation record](native/VALIDATION.md) for limitations. [v0.1.3](https://github.com/rhematt/OpenASHA/releases/tag/v0.1.3) remains available as the previous edition.
+
+## Original Windows app
+
 OpenASHA streams stereo Windows audio to paired Bluetooth hearing aids that implement Audio Streaming for Hearing Aids (ASHA). It captures the Windows application mix and sends a separate G.722 stream to each aid.
 
 **v0.1.3 preview.** The supported hardware scope is narrow. Bilateral playback has been verified with Oticon Real 1 hearing aids and a MediaTek MT7922 USB Bluetooth function. Check [compatibility](docs/compatibility.md) before installing.
