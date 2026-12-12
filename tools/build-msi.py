@@ -200,7 +200,7 @@ def add_shortcuts(db) -> None:
         ("RestoreBluetooth", "OpenASHAMenu", "Restore|Restore Bluetooth", menu, "Restore Bluetooth.cmd",
          None, "Restore the original Windows Bluetooth driver."),
         ("OpenAtSignIn", "StartupFolder", PRODUCT, startup, "OpenASHA.exe",
-         "--tray", "Start OpenASHA in the notification area."),
+         None, "Open the OpenASHA dashboard at sign-in."),
     )
     rows = [
         (key, directory, name, component, f"[#{id_for(target)}]", args,
@@ -232,7 +232,7 @@ def create_database(msi: Path, version: str, digest: str, paths: dict[str, Path]
     msilib.add_data(db, "Feature", [
         ("Application", None, PRODUCT, "Install the application for this Windows user.",
          1, 1, "AppDirectory", 0),
-        ("AtSignIn", "Application", "Start at sign-in", "Launch in the notification area.",
+        ("AtSignIn", "Application", "Start at sign-in", "Show the dashboard at sign-in.",
          0, 1, None, 0),
     ])
     msilib.add_data(db, "Condition", [
@@ -277,7 +277,7 @@ def create_database(msi: Path, version: str, digest: str, paths: dict[str, Path]
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, default=RELEASE / "OpenASHA-Windows-x64.zip")
-    parser.add_argument("--version", type=verify_version, default="0.1.1")
+    parser.add_argument("--version", type=verify_version, default="0.1.2")
     args = parser.parse_args()
     if sys.version_info[:2] != (3, 11) or not msilib.AMD64:
         parser.error("Use 64-bit CPython 3.11 on Windows to build the MSI.")

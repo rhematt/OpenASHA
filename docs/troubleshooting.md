@@ -1,5 +1,11 @@
 # Troubleshooting
 
+## OpenASHA is missing from Xbox Task View
+
+Choose **Dashboard** and **Task View** in [OpenASHA settings](setup.md#openasha-settings). Check **Start at log in** under Windows startup. Closing the window hides it by default. Switch to the game or minimize the window instead.
+
+If an update still shows an old window or tray menu, pause media, stop playback, and select **Exit** in the tray panel. Reopen OpenASHA from Start. Settings displays the running version.
+
 ## Setup cannot find a compatible Bluetooth radio
 
 Check the [required hardware ID](compatibility.md) and confirm the manufacturer Bluetooth driver is loaded. Re-enable Bluetooth if it is off. Use the PC maker's driver download or Windows Update for the original driver. Keep a wired input method available when installing or using the helper.

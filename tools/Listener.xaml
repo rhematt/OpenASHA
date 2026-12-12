@@ -27,6 +27,25 @@
    <Setter Property="Padding" Value="9,6"/><Setter Property="Foreground" Value="{DynamicResource Accent}"/>
   </Style>
   <Style TargetType="TextBlock" x:Key="small"><Setter Property="FontSize" Value="12"/><Setter Property="Foreground" Value="{DynamicResource Sub}"/></Style>
+  <Style TargetType="RadioButton" x:Key="Option">
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="Height" Value="39"/>
+   <Setter Property="Margin" Value="2,0"/><Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+    <Border Name="tile" CornerRadius="6" BorderThickness="1" BorderBrush="{DynamicResource Line}" Background="{DynamicResource Surface}">
+     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True">
+      <Setter TargetName="tile" Property="Background" Value="{DynamicResource Accent}"/>
+      <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+     </Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="tile" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="tile" Property="BorderBrush" Value="{DynamicResource Ink}"/><Setter TargetName="tile" Property="BorderThickness" Value="2"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="tile" Property="Opacity" Value=".50"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
  </Window.Resources>
  <Grid>
  <Grid Name="Player" Margin="18,12,18,12">
@@ -93,6 +112,7 @@
   </Border>
   <DockPanel Grid.Row="6" Margin="2,8,0,0" LastChildFill="False">
    <CheckBox Name="Automatic" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" VerticalContentAlignment="Center" Content="Wait for audio" ToolTip="After Connect, wait for PC audio before taking the Bluetooth radio. The beginning of playback can be missed."/>
+   <Button DockPanel.Dock="Right" Name="OpenSettings" Width="42" Height="38" FontFamily="Segoe MDL2 Assets" FontSize="18" Content="&#xE713;" Padding="0" Margin="7,0,0,0" ToolTip="OpenASHA settings" AutomationProperties.Name="OpenASHA settings"/>
    <Button DockPanel.Dock="Right" Name="Mixer" Content="Volume mixer" Style="{StaticResource link}" VerticalAlignment="Center"/>
    <Button DockPanel.Dock="Right" Name="Sound" Content="Sound" Margin="0,0,7,0" Style="{StaticResource link}" VerticalAlignment="Center"/>
   </DockPanel>
@@ -130,6 +150,54 @@
    <Button Name="SetCancel" Width="126" Margin="0,0,10,0" Content="Cancel"/>
    <Button Name="SetAccept" Grid.Column="1" Background="{DynamicResource Accent}" Foreground="{DynamicResource OnAccent}" FontWeight="SemiBold"/>
   </Grid>
+ </Grid>
+ <Grid Name="OptionsPage" Visibility="Collapsed" Margin="18,12">
+  <Grid.RowDefinitions><RowDefinition Height="50"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <DockPanel Margin="0,0,0,10">
+   <Button DockPanel.Dock="Left" Name="OptionsBack" FontFamily="Segoe MDL2 Assets" Content="&#xE72B;" FontSize="16" Width="44" Padding="0" ToolTip="Back" AutomationProperties.Name="Back to dashboard"/>
+   <TextBlock DockPanel.Dock="Right" Name="BuildNumber" Style="{StaticResource small}" VerticalAlignment="Center"/>
+   <TextBlock Text="Settings" FontSize="21" FontWeight="SemiBold" Margin="12,0,0,0" VerticalAlignment="Center"/>
+  </DockPanel>
+  <ScrollViewer Grid.Row="1" Name="OptionsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+   <StackPanel Margin="0,0,2,0">
+    <Border Style="{StaticResource panel}" Padding="12,9">
+     <StackPanel>
+      <DockPanel Margin="0,0,0,8">
+       <Button Name="StartupTiming" DockPanel.Dock="Right" Style="{StaticResource link}" ToolTip="Open Windows Startup settings to check Xbox mode" Content="Windows startup ↗" FontSize="12" Padding="8,5"/>
+       <TextBlock Text="At sign-in" FontWeight="SemiBold" FontSize="16" VerticalAlignment="Center"/>
+      </DockPanel>
+      <UniformGrid Name="StartupOptions" Rows="1" Columns="3">
+       <RadioButton Name="StartDashboard" GroupName="Startup" Style="{StaticResource Option}" Content="Dashboard" AutomationProperties.Name="Open dashboard at sign-in"/>
+       <RadioButton Name="StartTray" GroupName="Startup" Style="{StaticResource Option}" Content="Tray only" AutomationProperties.Name="Start in the tray"/>
+       <RadioButton Name="StartOff" GroupName="Startup" Style="{StaticResource Option}" Content="Off" AutomationProperties.Name="Do not start at sign-in"/>
+      </UniformGrid>
+      <TextBlock Name="StartupHint" Margin="2,7,0,2" TextWrapping="Wrap" Style="{StaticResource small}"/>
+     </StackPanel>
+    </Border>
+    <Border Style="{StaticResource panel}" Margin="0,8,0,0" Padding="12,9">
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="222"/></Grid.ColumnDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="41"/><RowDefinition Height="50"/><RowDefinition Height="40"/></Grid.RowDefinitions>
+      <TextBlock VerticalAlignment="Center" Text="When minimized"/>
+      <UniformGrid Grid.Column="1" Rows="1" Columns="2">
+       <RadioButton Style="{StaticResource Option}" Name="MinimizeTask" GroupName="Minimize" Content="Task View" AutomationProperties.Name="Keep minimized window in Task View"/>
+       <RadioButton Style="{StaticResource Option}" Name="MinimizeTray" GroupName="Minimize" Content="Tray" AutomationProperties.Name="Minimize to tray"/>
+      </UniformGrid>
+      <TextBlock Grid.Row="1" VerticalAlignment="Center" Text="When closed"/>
+      <UniformGrid Grid.Row="1" Grid.Column="1" Rows="1" Columns="2" VerticalAlignment="Center">
+       <RadioButton Style="{StaticResource Option}" Name="CloseTray" GroupName="Close" Content="Tray" AutomationProperties.Name="Close to tray"/>
+       <RadioButton Style="{StaticResource Option}" Name="CloseExit" GroupName="Close" Content="Exit" AutomationProperties.Name="Stop playback and exit when closed"/>
+      </UniformGrid>
+      <CheckBox Grid.Row="2" Grid.ColumnSpan="2" Name="WaitSetting" Foreground="{DynamicResource Ink}" VerticalAlignment="Stretch" VerticalContentAlignment="Center" Content="Wait for audio after Connect" ToolTip="Keep Windows Bluetooth active until audio starts."/>
+     </Grid>
+    </Border>
+    <UniformGrid Margin="0,8,0,0" Rows="1" Columns="2" Height="42">
+     <Button Name="PhoneSettings" Content="iPhone priority" Margin="0,0,4,0"/>
+     <Button Name="RadioRecovery" Content="Restore Bluetooth" Margin="4,0,0,0"/>
+    </UniformGrid>
+   </StackPanel>
+  </ScrollViewer>
+  <TextBlock Grid.Row="2" Name="OptionsMessage" Margin="2,7,0,0" Style="{StaticResource small}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
  </Grid>
  </Grid>
 </Window>

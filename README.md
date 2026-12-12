@@ -2,7 +2,7 @@
 
 OpenASHA streams stereo Windows audio to paired Bluetooth hearing aids that implement Audio Streaming for Hearing Aids (ASHA). It captures the Windows application mix and sends a separate G.722 stream to each aid.
 
-**v0.1.1 preview.** The supported hardware scope is narrow. Bilateral playback has been verified with Oticon Real 1 hearing aids and a MediaTek MT7922 USB Bluetooth function. Check [compatibility](docs/compatibility.md) before installing.
+**v0.1.2 preview.** The supported hardware scope is narrow. Bilateral playback has been verified with Oticon Real 1 hearing aids and a MediaTek MT7922 USB Bluetooth function. Check [compatibility](docs/compatibility.md) before installing.
 
 ## Get started
 
@@ -23,7 +23,7 @@ Click the OpenASHA icon in the Windows notification area to check both batteries
 - Stereo playback using saved, encrypted pairings.
 - Multiple saved hearing-aid sets, with custom names and removal from OpenASHA.
 - Stream volume, mute and left and right battery readings when the aids expose supported battery data.
-- Background playback from the Windows notification area. The wizard offers a sign-in shortcut that starts the app in the tray. You choose when to connect.
+- Background playback from the Windows notification area. Choose the dashboard, tray or manual launch under **Settings → At sign-in**. For [Xbox mode](docs/setup.md#launch-in-xbox-mode), keep OpenASHA in Task View and swipe up to connect.
 
 ASHA carries playback audio only. Calls and game chat can use your existing Windows microphone. OpenASHA uses Windows loopback capture and does not add a playback device to Sound settings. Some protected audio or apps with separate routing may be unavailable. Start with the [compatibility guide](docs/compatibility.md).
 

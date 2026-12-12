@@ -103,6 +103,7 @@
       <TextBlock Text="iPhone priority" FontSize="13"/>
      </StackPanel>
     </Button>
+    <Button Name="Options" DockPanel.Dock="Right" Style="{StaticResource Flat}" ToolTip="OpenASHA settings" FontFamily="Segoe MDL2 Assets" FontSize="16" Content="&#xE713;" AutomationProperties.Name="OpenASHA settings" Padding="10,8"/>
     <Button Name="Exit" DockPanel.Dock="Right" Style="{StaticResource Flat}" ToolTip="Quit OpenASHA and restore Bluetooth">
      <StackPanel Orientation="Horizontal">
       <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7E8;" VerticalAlignment="Center" Margin="0,0,7,0"/>

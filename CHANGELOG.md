@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+- Choose dashboard, tray or manual startup from the new Settings page. The installer now defaults to opening the dashboard at sign-in.
+- Keep the minimized dashboard in Xbox Task View. Configure what happens when the window closes.
+- Remember **Wait for audio** across sessions. Manage iPhone priority and restore Windows Bluetooth from Settings.
+- Retry Windows audio initialization when the dashboard is activated or Connect is pressed.
+
 ## 0.1.1
 
 First public Windows x64 preview.

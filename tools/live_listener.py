@@ -128,7 +128,7 @@ class Radio:
                 time.sleep(0.05)
             raise TimeoutError("Bluetooth restoration timed out")
         except Exception as exc:
-            raise RuntimeError("Check Bluetooth. Run Restore Bluetooth.cmd if needed.") from exc
+            raise RuntimeError("Check Settings → Restore Bluetooth before connecting.") from exc
         finally:
             close_handle(self.handle)
 
@@ -337,7 +337,10 @@ class Listener:
         if not setup:
             self.pair = selected_pair(self.profile)
             probe(CAPTURE, "--probe")
-        probe(HELPER, "original")
+        try:
+            probe(HELPER, "original")
+        except subprocess.CalledProcessError as exc:
+            raise RuntimeError("Check Settings → Restore Bluetooth before connecting.") from exc
         with (nullcontext(None) if setup else hold_speakers()) as self.guard:
             if self.action == "auto":
                 with asyncio.Runner(loop_factory=AudioLoop) as runner:

@@ -8,7 +8,7 @@ using System.Windows.Forms;
 using System.Reflection;
 [assembly: AssemblyTitle("OpenASHA")]
 [assembly: AssemblyProduct("OpenASHA")]
-[assembly: AssemblyVersion("0.1.1.0")]
+[assembly: AssemblyVersion("0.1.2.0")]
 
 namespace OpenHearing {
     [StructLayout(LayoutKind.Sequential)]

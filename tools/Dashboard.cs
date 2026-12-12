@@ -64,9 +64,14 @@ namespace OpenHearing {
                 for(int i=0;i<10;i++)panel.Children.Add(new Border {CornerRadius=new CornerRadius(1),Margin=new Thickness(0.55,0,0.55,0),Background=Brush("Line")});
             }
             InitSets();
+            InitOptions();
             InitTray(icon);
-            win.StateChanged+=delegate { if(win.WindowState==WindowState.Minimized)win.Hide(); };
+            win.StateChanged+=delegate {
+                if(win.WindowState==WindowState.Minimized && preferences!=null && preferences.MinimizeToTray)win.Hide();
+            };
             win.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e) {
+                if(!closing && !setupRunning && !restoringRadio && preferences!=null && preferences.ExitOnClose)
+                    closing=true;
                 if(!closing){e.Cancel=true;win.Hide();return;}
                 if(child!=null){e.Cancel=true;Stop();}
             };
@@ -76,21 +81,36 @@ namespace OpenHearing {
                 if(startingHidden){
                     win.Hide();win.Opacity=1;win.ShowActivated=true;startingHidden=false;
                 }
-                if(mixer!=null)return;
-                try {mixer=new Mixer(); UpdateInput();timer.Tick+=Poll;timer.Start();}
-                catch(Exception e){SetStatus(e.Message,false,true);connect.IsEnabled=false;}
+                OpenMixer();
                 if(win.IsVisible)OfferSetup();
             };
             slider.ValueChanged+=delegate { if(!changing && mixer!=null)SetLevel((int)slider.Value); };
             Control<Button>("Mute").Click+=delegate {Mute();};
             connect.Click+=delegate{Toggle();};
             phone.Click+=delegate{Phone();};
-            choose.Click+=delegate{if(Ready())ShowSets();};
+            choose.Click+=delegate{if(OpenMixer() && Ready())ShowSets();};
             Control<Button>("Mixer").Click+=delegate {Settings("apps-volume");};
             Control<Button>("Sound").Click+=delegate {Settings("sound");};
             Control<Button>("Input").Click+=delegate {Settings("sound");};
             Control<Button>("Details").Click+=delegate {Details();};
-            win.Activated+=delegate{if(mixer!=null)UpdateInput();};
+            win.Activated+=delegate{
+                if(mixer!=null)UpdateInput();
+                else if(win.IsLoaded && !closing && !setupRunning && !restoringRadio)OpenMixer();
+                if(InOptions)ShowStartup();
+            };
+        }
+        // On handhelds the window may be launched before Windows Audio is ready.
+        // Let activation or Connect retry without requiring a desktop restart.
+        bool OpenMixer(){
+            if(mixer!=null)return true;
+            try{mixer=new Mixer();}
+            catch(Exception){
+                SetStatus("Windows audio unavailable. Select Connect to retry.",false,true);
+                return false;
+            }
+            timer.Tick+=Poll;timer.Start();UpdateInput();
+            if(lastStatus.StartsWith("Windows audio unavailable"))SetStatus("Disconnected",false);
+            return true;
         }
         void Show(){
             if(closing)return;
@@ -142,7 +162,7 @@ namespace OpenHearing {
             File.Delete(PreparationMarker);
         }
         bool Ready(){
-            if(setupRunning)return false;
+            if(setupRunning || restoringRadio)return false;
             if(!NeedsSetup())return true;
             setupOffered=true;
             SetStatus("Setup required",false);
@@ -155,7 +175,7 @@ namespace OpenHearing {
             worker.DoWork+=delegate{PreparePlayback();};
             worker.RunWorkerCompleted+=delegate(object sender,System.ComponentModel.RunWorkerCompletedEventArgs args){
                 worker.Dispose();
-                setupRunning=false;choose.IsEnabled=true;connect.IsEnabled=mixer!=null;
+                setupRunning=false;choose.IsEnabled=connect.IsEnabled=true;
                 if(args.Error!=null){
                     SetStatus("Setup incomplete",false,true);
                     if(win.IsVisible)MessageBox.Show(win,args.Error.Message+"\n\nOpen Set up hearing aids from Start to retry.",
@@ -174,6 +194,7 @@ namespace OpenHearing {
         }
         void SetStatus(string value,bool active,bool problem=false){
             linkReady=active;fault=problem;
+            OptionsAvailability();
             lastStatus=value;status.Text=value;status.ToolTip=value;
             Control<Ellipse>("Dot").Fill=active?Brush("Battery"):Brush("Sub");
             UpdateTray();
@@ -233,8 +254,10 @@ namespace OpenHearing {
             MessageBox.Show(win,text.ToString(),"Device details");
         }
         void Toggle(){
+            if(restoringRadio)return;
+            if(InOptions)HideOptions();
             if(child!=null){Stop();return;}
-            if(EditingSets||mixer==null)return;
+            if(EditingSets || !OpenMixer())return;
             if(!Ready()){mixer.Muted=true;return;}
             if(!profiles.ContainsKey(selected)){PrepareScan();return;}
             SetLevel(Math.Min(30,mixer.Level));previous=30;mixer.Muted=false;
@@ -334,7 +357,7 @@ namespace OpenHearing {
                 if(n!=(int)slider.Value)SetLevel(n);
                 if(child==null){
                     if(!mixer.Muted){
-                        if(EditingSets || !profiles.ContainsKey(selected))mixer.Muted=true;
+                        if(EditingSets || InOptions || restoringRadio || !profiles.ContainsKey(selected))mixer.Muted=true;
                         else Toggle();
                     }
                     return;

@@ -159,11 +159,11 @@ def installation_pages(ui: Dialogs, license_text: str) -> None:
     page = "OptionsDlg"
     order = ui.page(page, "Setup options", "3 of 4  |  Options",
                     ("SignIn", "Back", "Next", "Cancel"), "Next")
-    ui.check(page, order, "SignIn", "&Start OpenASHA in the notification area at sign-in",
+    ui.check(page, order, "SignIn", "&Open the OpenASHA dashboard at sign-in",
              "OPENASHA_START_AT_SIGN_IN", 84)
     ui.text(page, "StartupInfo", 122,
-            "OpenASHA waits for you to connect your hearing aids. Use Windows Startup settings "
-            "to change how the app launches in Xbox mode.", height=47)
+            "OpenASHA waits for you to connect. You can change startup and window behaviour "
+            "in OpenASHA settings.", height=47)
     ui.text(page, "InstallFolder", 184, "Install folder", height=16, style="Lead")
     ui.text(page, "Folder", 204, "[AppDirectory]", height=31, style="Caption")
     ui.navigation(page, order, "&Next >", back="LicenseDlg")

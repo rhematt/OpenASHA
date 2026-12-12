@@ -91,8 +91,10 @@ namespace OpenHearing {
                 if(e.Key==Key.Escape){e.Handled=true;panel.Hide();}
             };
             panel.SizeChanged+=delegate{if(panel.IsVisible)PositionPanel();};
-            Quick<Button>("Open").Click+=delegate{panel.Hide();Show();};
+            Quick<Button>("Open").Click+=delegate{panel.Hide();if(InOptions)HideOptions();Show();};
+            Quick<Button>("Options").Click+=delegate{panel.Hide();Show();OpenOptions();};
             Quick<Button>("Primary").Click+=delegate{
+                if(InOptions)HideOptions();
                 if(child==null && (EditingSets || NeedsSetup() || selected.Length==0)){
                     panel.Hide();Show();
                     if(!EditingSets && !NeedsSetup() && selected.Length==0)ShowSets();
@@ -106,10 +108,7 @@ namespace OpenHearing {
                     SetLevel((int)Quick<Slider>("Volume").Value);
             };
             Quick<Button>("Priority").Click+=delegate{
-                panel.Hide();
-                try{Process.Start(new ProcessStartInfo(Path.Combine(root,@"build\MediaPriority.exe"),"setup"){
-                    UseShellExecute=false,CreateNoWindow=true});}
-                catch(Exception e){SetStatus(e.Message,false,true);}
+                panel.Hide();PhoneSettings();
             };
             Quick<Button>("Exit").Click+=delegate{panel.Hide();closing=true;win.Close();};
             UpdateTray();tray.Visible=true;
@@ -147,7 +146,7 @@ namespace OpenHearing {
         }
         Lamp CurrentLamp(){
             if(fault)return Lamp.Error;
-            if(stopping || setupRunning)return Lamp.Attention;
+            if(stopping || setupRunning || restoringRadio)return Lamp.Attention;
             if(released && child!=null)return Lamp.Phone;
             if(linkReady){
                 if(Low("Left") || Low("Right") || Reading("Left")=="Offline" || Reading("Right")=="Offline"
@@ -216,8 +215,9 @@ namespace OpenHearing {
             actionButton.IsEnabled=connect.IsEnabled && !setupRunning && !stopping;
             actionButton.Content=stopping?"Stopping…":active?connect.Content:setupRunning?"Setting up…":
                 EditingSets?"Manage hearing aids":NeedsSetup()?"Set up OpenASHA":selected.Length==0?"Add hearing aids":"Connect";
-            Quick<Button>("Priority").Visibility=!setupRunning && (!active || released)?Visibility.Visible:Visibility.Collapsed;
-            Quick<Button>("Exit").IsEnabled=!setupRunning;
+            Quick<Button>("Priority").Visibility=!setupRunning && !restoringRadio && (!active || released)?Visibility.Visible:Visibility.Collapsed;
+            Quick<Button>("Options").IsEnabled=!EditingSets && (!active || running);
+            Quick<Button>("Exit").IsEnabled=!setupRunning && !restoringRadio;
         }
     }
 }
