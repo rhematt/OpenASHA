@@ -1,0 +1,16 @@
+[package]
+name = "asha_transport"
+version = "0.2.0"
+edition = "2021"
+description = "OpenASHA user-mode MT7922 and Bluetooth LE transport"
+license = "MIT"
+publish = false
+
+[dependencies]
+aes = "0.8.4"
+cmac = "0.7.2"
+p256 = { version = "0.13.2", default-features = false, features = ["ecdh"] }
+rand_core = { version = "0.6.4", features = ["getrandom"] }
+serde_json = "1.0"
+subtle = "2.6"
+zeroize = "1.8"

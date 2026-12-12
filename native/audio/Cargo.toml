@@ -1,0 +1,9 @@
+[package]
+name = "asha_audio"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[build-dependencies]
+cc = "1"

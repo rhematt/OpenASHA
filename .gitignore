@@ -1,6 +1,7 @@
 # Builds, installed listener, pairing records and local diagnostics
 /build/
 /dist/
+/native/**/target/
 *.dpapi
 **/pairs/
 *binding.txt
