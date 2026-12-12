@@ -11,6 +11,8 @@ fn main() {
         .to_owned();
     for file in [
         "shell.c",
+        "desktop.h",
+        "commands.h",
         "app.rc",
         "app.manifest",
         "../../assets/OpenASHA.ico",
@@ -18,7 +20,9 @@ fn main() {
     ] {
         println!("cargo:rerun-if-changed={file}");
     }
+    let version = format!("L\"{}\"", env!("CARGO_PKG_VERSION"));
     cc::Build::new()
+        .define("APP_VERSION", version.as_str())
         .file("shell.c")
         .flag("/std:c17")
         .flag("/utf-8")

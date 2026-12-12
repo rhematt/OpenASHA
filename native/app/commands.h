@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: MIT
+// Shared between the Win32 resources and window procedure. Values below 100
+// map to application actions in src/ui.rs.
+#define ID_MAIN 102
+#define ID_KEYS 103
+#define CMD_EXIT 2
+#define CMD_HOME 10
+#define CMD_SETS 11
+#define CMD_SETTINGS 12
+#define CMD_PRIMARY 13
+#define CMD_PHONE 14
+#define CMD_MUTE 16
+#define CMD_MIXER 17
+#define CMD_SOUND 18
+#define CMD_DETAIL 19
+#define CMD_OPEN 20
+#define CMD_NEW 21
+#define CMD_NAME 24
+#define CMD_IMPORT 25
+#define CMD_STARTUP 34
+#define CMD_IPHONE 35
+#define CMD_SETUP 36
+#define CMD_QUICK 45
+#define CMD_TASKBAR 46
+#define CMD_RENAME 47
+#define CMD_HIDE 2001
+#define CMD_UNDO 2002
+#define CMD_CUT 2003
+#define CMD_COPY 2004
+#define CMD_PASTE 2005
+#define CMD_DELETE 2006
+#define CMD_SELECT 2007
+#define CMD_GUIDE 2008
+#define CMD_ABOUT 2009

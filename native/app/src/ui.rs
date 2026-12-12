@@ -34,6 +34,9 @@ pub const START: i32 = 50;
 pub const ROW: i32 = 100;
 pub const SIZE: usize = 6;
 pub const UNINSTALL: i32 = 44;
+pub const QUICK: i32 = 45;
+pub const TASKBAR: i32 = 46;
+pub const RENAME: i32 = 47;
 pub const OFF: i32 = 1;
 pub const CONNECTED: i32 = 3;
 pub const WORKING: i32 = 4;
@@ -69,7 +72,9 @@ extern "C" {
         enabled: i32,
         text: *const u16,
     );
-    fn oa_status(color: i32, message: *const u16, minimize: i32);
+    fn oa_status(color: i32, message: *const u16, minimize: i32, flags: i32, primary: *const u16);
+    pub fn oa_desktop_state() -> i32;
+    fn oa_navigation(tab: i32, imports: i32);
     fn oa_begin(small: i32, reset: i32);
     fn oa_end(height: i32);
     fn oa_confirm(title: *const u16, text: *const u16) -> i32;
@@ -165,9 +170,29 @@ fn check(id: i32, y: i32, yes: bool, enabled: bool, text: &str) {
     item(id, 3, 42, y, 466, 37, 0, yes as i32, enabled, text)
 }
 impl App {
+    fn low_power(&self) -> bool {
+        self.ready && self.batteries.iter().flatten().any(|&v| v <= 20)
+    }
+    // Keep these bits in sync with the command snapshot in desktop.h.
+    pub fn desktop_flags(&self) -> i32 {
+        let switching =
+            self.stopping || (self.busy() && !(self.waiting || self.ready || self.released));
+        (self.interruptible() as i32)
+            | (self.busy() as i32) << 1
+            | ((self.volume == 0) as i32) << 2
+            | (((self.ready || self.released) && !self.stopping) as i32) << 3
+            | (self.released as i32) << 4
+            | (switching as i32) << 5
+            | (self.pair().is_none() as i32) << 6
+            | (self.low_power() as i32) << 7
+    }
     fn color(&self) -> i32 {
         if self.error.is_some() {
             ERROR
+        } else if self.stopping || self.low_power() {
+            WORKING
+        } else if self.released {
+            BLUE
         } else if self.ready {
             CONNECTED
         } else if self.busy() {
@@ -259,14 +284,14 @@ impl App {
                 6,
                 pos + 45,
                 y + 4,
-                if w > 350 { 82 } else { 60 },
+                if w > 350 { 104 } else { 52 },
                 16,
                 0,
                 value,
                 true,
                 "",
             );
-            let start = pos + if w > 350 { 134 } else { 108 };
+            let start = pos + if w > 350 { 162 } else { 105 };
             label(
                 start,
                 y,
@@ -282,10 +307,6 @@ impl App {
                 0,
                 &level,
             );
-            if w > 350 {
-                let signal = self.signal[n].map_or(String::new(), |s| format!("{s} dBm"));
-                label(pos + 168, y, 58, 24, SMALL, OFF, PANEL, 1, &signal);
-            }
         }
     }
     fn volume_row(&self, x: i32, y: i32, w: i32) {
@@ -346,18 +367,36 @@ impl App {
         self.batteries(24, 82, 320);
         self.volume_row(24, 126, 320);
         self.buttons(24, 231, 320);
-        outside(OPEN, 8, 302, 139, REG, true, "Open app");
-        outside(SETTINGS, 155, 302, 112, REG, true, "Settings");
-        outside(2, 275, 302, 85, REG, true, "Exit");
+        outside(OPEN, 8, 302, 172, REG, true, "Open app");
+        outside(SETTINGS, 188, 302, 172, REG, true, "Settings");
         unsafe { oa_end(352) }
     }
     pub fn draw(&mut self) {
-        let title = format!("OpenASHA · {} · {}", self.summary(), self.pair_name());
+        let battery =
+            |side: usize| self.batteries[side].map_or_else(|| "—".to_owned(), |v| format!("{v}%"));
+        let volume = if self.volume == 0 {
+            "Muted".to_owned()
+        } else {
+            format!("{}%", self.volume)
+        };
+        let warning = if self.low_power() {
+            " · Low battery"
+        } else {
+            ""
+        };
+        let title = format!(
+            "OpenASHA Native · {}{warning}\nLeft {}   Right {}   ·   {volume}",
+            self.summary(),
+            battery(0),
+            battery(1)
+        );
         unsafe {
             oa_status(
                 self.color(),
                 wide(&title).as_ptr(),
                 self.options.tray as i32,
+                self.desktop_flags(),
+                wide(self.primary_label()).as_ptr(),
             );
             oa_begin(0, self.focus)
         }
@@ -366,18 +405,7 @@ impl App {
             View::Settings | View::Phone | View::Recovery => SETTINGS,
             _ => SETS,
         };
-        for (n, s) in ["Playback", "Hearing aids", "Settings"].iter().enumerate() {
-            let id = HOME + n as i32;
-            outside(
-                id,
-                24 + n as i32 * 170,
-                18,
-                164,
-                if id == tab { CHOSEN } else { REG },
-                true,
-                s,
-            );
-        }
+        unsafe { oa_navigation(tab, self.can_import as i32) }
         let y = match &self.view {
             View::Home => self.home(),
             View::Settings => self.settings(),
@@ -413,74 +441,48 @@ impl App {
     }
     fn home(&self) -> i32 {
         if self.pair().is_none() && !self.busy() {
-            title(88, "Listen on your hearing aids");
-            card(24, 147, 504, 201);
-            label(
-                44,
-                165,
-                464,
-                28,
-                HEAD,
-                TEXT,
-                PANEL,
-                0,
-                "Set up a stereo pair",
-            );
-            note(44,206,464,52,"Connect both ASHA hearing aids to this PC. Other devices on the same Bluetooth radio pause while you listen.");
-            btn(NEW, 44, 282, 226, CTA, true, "Add hearing aids");
-            btn(
-                IMPORT,
-                280,
-                282,
-                228,
-                REG,
-                self.can_import,
-                "Copy saved pairs",
-            );
-            card(24, 364, 504, 134);
-            body(44, 382, 460, "First time on this PC?");
-            small(
-                44,
-                409,
-                460,
-                "Check your audio output and radio before connecting.",
-            );
-            btn(RECOVERY, 44, 440, 200, REG, true, "Device setup");
-            return 498;
+            title(22, "Set up your hearing aids");
+            card(24, 80, 504, 152);
+            note(44,102,464,52,"Use a left and right ASHA pair. Other devices on this Bluetooth radio pause while you listen.");
+            if self.can_import {
+                btn(NEW, 44, 169, 226, CTA, true, "Add hearing aids");
+                btn(IMPORT, 280, 169, 228, REG, true, "Copy saved pairs");
+            } else {
+                btn(NEW, 44, 169, 464, CTA, true, "Add hearing aids");
+            }
+            outside(RECOVERY, 24, 248, 504, REG, true, "Setup and recovery");
+            return 290;
         }
-        label(24, 80, 504, 40, TITLE, TEXT, BG, 0, self.pair_name());
-        card(24, 131, 504, 181);
-        self.status_line(44, 149, 460);
-        self.batteries(44, 188, 464);
-        self.buttons(44, 246, 464);
-        card(24, 326, 504, 112);
-        self.volume_row(44, 344, 464);
+        label(24, 21, 360, 42, TITLE, TEXT, BG, 0, self.pair_name());
+        outside(SETTINGS, 400, 21, 128, REG, true, "Settings");
+        card(24, 80, 504, 254);
+        self.status_line(44, 98, 464);
+        self.batteries(44, 136, 464);
+        self.volume_row(44, 181, 464);
+        self.buttons(44, 272, 464);
         let desc = if self.released {
-            "Bluetooth is back on Windows. Resume to listen here."
+            "Your phone has audio. Choose Resume on PC to switch back."
         } else if self.ready {
-            "Pause media before Stop. Audio may return to your speakers."
+            "Pause audio before stopping. Sound may return to the speakers."
         } else if self.options.wait {
-            "The radio switches when Windows plays audio."
+            "Other Bluetooth devices pause when Windows audio starts."
         } else {
-            "Other Bluetooth devices pause while the aids are connected."
+            "Other Bluetooth devices pause while you listen."
         };
-        label(26, 450, 500, 36, SMALL, OFF, BG, 0, desc);
-        outside(DETAIL, 24, 498, 164, REG, true, "Device details");
-        outside(MIXER, 194, 498, 164, REG, true, "Volume mixer");
-        outside(SOUND, 364, 498, 164, REG, true, "Sound settings");
-        540
+        label(26, 344, 500, 32, SMALL, OFF, BG, 0, desc);
+        376
     }
     fn settings(&self) -> i32 {
-        title(74, "Settings");
-        card(24, 123, 504, 193);
-        label(42, 137, 266, 27, SUB, TEXT, PANEL, 0, "At sign-in");
-        btn(SIGNIN, 340, 131, 170, REG, true, "Windows startup");
+        label(24, 18, 326, 42, TITLE, TEXT, BG, 0, "Settings");
+        outside(HOME, 400, 18, 128, REG, true, "Done");
+        card(24, 76, 504, 180);
+        label(42, 88, 455, 24, SUB, TEXT, PANEL, 0, "At sign-in");
         for (n, s) in ["Dashboard", "Tray only", "Off"].iter().enumerate() {
             let mode = [1, 2, 0][n];
             btn(
                 START + mode,
                 42 + n as i32 * 158,
-                182,
+                122,
                 152,
                 if self.startup == mode { CHOSEN } else { REG },
                 self.startup >= 0,
@@ -489,63 +491,60 @@ impl App {
         }
         check(
             AUTO,
-            233,
+            172,
             !self.selected.is_empty() && self.options.auto == self.selected,
             self.pair().is_some(),
             "Connect on startup",
         );
         check(
             WAIT,
-            270,
+            209,
             self.options.wait,
             !self.busy(),
             "Wait for Windows audio",
         );
-        card(24, 328, 504, 118);
-        label(42, 340, 450, 24, SUB, TEXT, PANEL, 0, "Window behaviour");
-        check(
-            MIN,
-            368,
-            self.options.tray,
-            true,
-            "Hide from Task View when minimized",
-        );
+        card(24, 268, 504, 121);
+        label(42, 280, 454, 24, SUB, TEXT, PANEL, 0, "Taskbar and tray");
+        check(MIN, 307, self.options.tray, true, "Minimize to tray");
         check(
             CLOSE,
-            405,
+            344,
             self.options.exit,
             true,
             "Stop and exit when the window closes",
         );
-        outside(PHONE, 24, 460, 247, REG, true, "iPhone priority");
-        outside(RECOVERY, 281, 460, 247, REG, true, "Setup and recovery");
-        label(
-            24,
-            516,
-            330,
-            40,
-            SMALL,
-            OFF,
-            BG,
-            0,
-            "OpenASHA  0.2.0  ·  Native preview",
-        );
-        outside(2, 372, 515, 156, REG, true, "Exit app");
-        557
+        outside(SETS, 24, 405, 247, REG, true, "Hearing aids");
+        outside(PHONE, 281, 405, 247, REG, true, "iPhone priority");
+        if unsafe { oa_desktop_state() } & 1 == 0 {
+            label(
+                24,
+                461,
+                504,
+                32,
+                SMALL,
+                WORKING,
+                BG,
+                0,
+                "Waiting for the tray. Use the taskbar for now.",
+            );
+            return 493;
+        }
+        447
     }
     fn sets(&self) -> i32 {
-        title(74, "Hearing aids");
-        outside(NEW, 24, 127, 247, CTA, !self.busy(), "Add hearing aids");
+        label(24, 18, 348, 42, TITLE, TEXT, BG, 0, "Hearing aids");
+        outside(HOME, 400, 18, 128, REG, true, "Done");
+        outside(NEW, 24, 73, 247, CTA, !self.busy(), "Add hearing aids");
         outside(
             IMPORT,
             281,
-            127,
+            73,
             247,
             REG,
             !self.busy() && self.can_import,
             "Copy saved pairs",
         );
-        let mut y = 186;
+        let mut y = 132;
         if self.pairs.is_empty() {
             card(24, y, 504, 120);
             label(44, y + 16, 460, 24, SUB, TEXT, PANEL, 0, "No saved pairs");
@@ -607,33 +606,33 @@ impl App {
         y + 44
     }
     fn details(&self) -> i32 {
-        title(74, "Device details");
-        card(24, 125, 504, 112);
-        label(42, 137, 465, 26, SUB, TEXT, PANEL, 0, self.pair_name());
+        title(20, "Device details");
+        card(24, 71, 504, 112);
+        label(42, 83, 465, 26, SUB, TEXT, PANEL, 0, self.pair_name());
         small(
             42,
-            166,
+            112,
             465,
             "ASHA playback   ·   G.722   ·   16 kHz stereo",
         );
         small(
             42,
-            196,
+            142,
             465,
             "Calls use the microphone selected in Windows Sound.",
         );
-        card(24, 249, 504, 200);
-        label(42, 261, 465, 24, SUB, TEXT, PANEL, 0, "Audio delivery");
+        card(24, 195, 504, 200);
+        label(42, 207, 465, 24, SUB, TEXT, PANEL, 0, "Audio delivery");
         let stats = &self.stats;
         for (n, value) in ["Ear", "Sent", "With audio", "Missed", "Peak"]
             .iter()
             .enumerate()
         {
             let pos = [42, 126, 208, 328, 423][n];
-            small(pos, 293, if n == 2 { 104 } else { 80 }, value);
+            small(pos, 239, if n == 2 { 104 } else { 80 }, value);
         }
         for n in 0..2 {
-            let y = 318 + n as i32 * 25;
+            let y = 264 + n as i32 * 25;
             body(42, y, 74, if n == 0 { "Left" } else { "Right" });
             body(126, y, 80, &stats.sent[n].to_string());
             body(208, y, 110, &stats.active[n].to_string());
@@ -642,7 +641,7 @@ impl App {
         }
         small(
             42,
-            378,
+            324,
             463,
             &format!(
                 "Input peak {}   ·   Start {} ms   ·   Longest gap {} ms",
@@ -651,26 +650,25 @@ impl App {
         );
         small(
             42,
-            403,
+            349,
             463,
             &format!(
                 "Capture gaps {}   ·   Underruns {}   ·   Dropped {}",
                 stats.gaps, stats.empty, stats.dropped
             ),
         );
-        label(26,463,497,48,SMALL,OFF,BG,3,"Sent counts frames submitted to the radio. With audio counts frames with nonzero samples. Only you can confirm what you hear.");
-        outside(SOUND, 24, 520, 245, REG, true, "Sound settings");
-        outside(HOME, 281, 520, 247, REG, true, "Back to playback");
-        let mut y = 577;
+        label(26,409,497,48,SMALL,OFF,BG,3,"Sent counts frames submitted to the radio. With audio counts frames with nonzero samples. Only you can confirm what you hear.");
+        outside(HOME, 24, 466, 504, REG, true, "Back to playback");
+        let mut y = 523;
         for (side, info) in self.details.iter().enumerate() {
-            if info.is_empty() {
+            if info.is_empty() && self.signal[side].is_none() {
                 continue;
             }
             card(24, y, 504, 112);
             label(
                 42,
                 y + 10,
-                464,
+                302,
                 22,
                 SUB,
                 TEXT,
@@ -678,6 +676,19 @@ impl App {
                 0,
                 if side == 0 { "Left aid" } else { "Right aid" },
             );
+            if let Some(rssi) = self.signal[side] {
+                label(
+                    362,
+                    y + 10,
+                    144,
+                    22,
+                    SMALL,
+                    OFF,
+                    PANEL,
+                    1,
+                    &format!("{rssi} dBm"),
+                );
+            }
             let values = info
                 .iter()
                 .map(|(k, v)| format!("{k}  {v}"))
@@ -689,11 +700,11 @@ impl App {
         y
     }
     fn add(&self) -> i32 {
-        title(74, "Add hearing aids");
-        card(24, 130, 504, 222);
+        title(20, "Add hearing aids");
+        card(24, 76, 504, 222);
         label(
             44,
-            147,
+            93,
             458,
             30,
             HEAD,
@@ -702,13 +713,13 @@ impl App {
             0,
             "Find a left and right aid",
         );
-        note(44,191,458,90,"Put both aids in pairing mode near this PC. Scanning will briefly pause other Bluetooth devices. You can review the pair and choose a name before pairing.");
-        btn(SETS, 44, 290, 190, REG, !self.busy(), "Back");
+        note(44,137,458,90,"Put both aids in pairing mode near this PC. Scanning will briefly pause other Bluetooth devices. You can review the pair and choose a name before pairing.");
+        btn(SETS, 44, 236, 190, REG, !self.busy(), "Back");
         let running = self.busy();
         btn(
             if running { PRIMARY } else { SCAN },
             244,
-            290,
+            236,
             264,
             CTA,
             self.interruptible(),
@@ -719,13 +730,13 @@ impl App {
             },
         );
         if running {
-            label(26, 370, 500, 40, BODY, WORKING, BG, 0, self.summary())
+            label(26, 316, 500, 40, BODY, WORKING, BG, 0, self.summary())
         }
-        415
+        361
     }
     fn results(&self) -> i32 {
-        title(74, "Choose a pair");
-        let mut y = 130;
+        title(20, "Choose a pair");
+        let mut y = 76;
         if self.found.is_empty() {
             card(24, y, 504, 112);
             label(
@@ -769,19 +780,19 @@ impl App {
     }
     fn edit(&self, _key: &str, name: &str, new: bool) -> i32 {
         title(
-            74,
+            20,
             if new {
                 "Name your hearing aids"
             } else {
                 "Rename hearing aids"
             },
         );
-        card(24, 130, 504, 237);
-        body(44, 146, 460, "Pair name");
-        item(NAME, 5, 44, 180, 464, 36, 0, 0, !self.busy(), name);
+        card(24, 76, 504, 237);
+        body(44, 92, 460, "Pair name");
+        item(NAME, 5, 44, 126, 464, 36, 0, 0, !self.busy(), name);
         note(
             44,
-            230,
+            176,
             464,
             60,
             if new {
@@ -793,7 +804,7 @@ impl App {
         btn(
             if self.busy() { PRIMARY } else { SETS },
             44,
-            304,
+            250,
             187,
             REG,
             self.interruptible(),
@@ -802,24 +813,24 @@ impl App {
         btn(
             ACCEPT,
             242,
-            304,
+            250,
             266,
             CTA,
             !self.busy(),
             if new { "Pair and save" } else { "Save name" },
         );
         if self.busy() {
-            label(26, 380, 500, 36, BODY, WORKING, BG, 0, self.summary())
+            label(26, 326, 500, 36, BODY, WORKING, BG, 0, self.summary())
         }
-        423
+        369
     }
     fn phone_page(&self) -> i32 {
-        title(74, "iPhone priority");
+        title(20, "iPhone priority");
         let pinned = self.phone_path().is_file();
-        card(24, 130, 504, 234);
+        card(24, 76, 504, 234);
         label(
             44,
-            149,
+            95,
             460,
             30,
             HEAD,
@@ -832,11 +843,11 @@ impl App {
                 "Switch between phone and PC"
             },
         );
-        note(44,194,460,84,"OpenASHA can pause media on a paired iPhone before connecting. Choose Release to phone to return. This does not answer calls or start phone playback.");
+        note(44,140,460,84,"OpenASHA can pause media on a paired iPhone before connecting. Choose Release to phone to return. This does not answer calls or start phone playback.");
         btn(
             FIND_PHONE,
             44,
-            299,
+            245,
             464,
             REG,
             !self.busy(),
@@ -847,46 +858,46 @@ impl App {
             },
         );
         if let Some((_, name)) = &self.candidate {
-            card(24, 378, 504, 123);
-            label(44, 391, 460, 27, SUB, TEXT, PANEL, 0, name);
+            card(24, 324, 504, 123);
+            label(44, 337, 460, 27, SUB, TEXT, PANEL, 0, name);
             btn(
                 PIN_PHONE,
                 44,
-                443,
+                389,
                 464,
                 CTA,
                 !self.busy(),
                 "Test Pause and enable",
             );
         }
-        outside(SETTINGS, 24, 518, 244, REG, true, "Back to settings");
-        563
+        outside(SETTINGS, 24, 464, 244, REG, true, "Back to settings");
+        509
     }
     fn recovery(&self) -> i32 {
-        title(74, "Setup and recovery");
-        card(24, 130, 504, 165);
-        label(44, 145, 462, 26, SUB, TEXT, PANEL, 0, "Check this PC");
-        note(44,182,462,50,"Check the audio output, radio and existing helper without switching Bluetooth or playing audio.");
-        btn(VERIFY, 44, 237, 464, CTA, !self.busy(), "Run checks");
-        card(24, 308, 504, 159);
-        label(44, 322, 460, 26, SUB, TEXT, PANEL, 0, "Bluetooth helper");
-        note(44,355,458,52,"Prepare the supported radio or restore the Windows driver after an interruption. Windows may ask for approval.");
-        btn(PREPARE, 44, 411, 227, REG, !self.busy(), "Set up helper");
+        title(20, "Setup and recovery");
+        card(24, 76, 504, 165);
+        label(44, 91, 462, 26, SUB, TEXT, PANEL, 0, "Check this PC");
+        note(44,128,462,50,"Check the audio output, radio and existing helper without switching Bluetooth or playing audio.");
+        btn(VERIFY, 44, 183, 464, CTA, !self.busy(), "Run checks");
+        card(24, 254, 504, 159);
+        label(44, 268, 460, 26, SUB, TEXT, PANEL, 0, "Bluetooth helper");
+        note(44,301,458,52,"Prepare the supported radio or restore the Windows driver after an interruption. Windows may ask for approval.");
+        btn(PREPARE, 44, 357, 227, REG, !self.busy(), "Set up helper");
         btn(
             RESTORE,
             281,
-            411,
+            357,
             227,
             REG,
             !self.busy(),
             "Restore Bluetooth",
         );
-        outside(SETTINGS, 24, 485, 247, REG, true, "Back to settings");
+        outside(HOME, 24, 431, 247, REG, true, "Done");
         if self.busy() {
-            label(281, 485, 247, 42, BODY, WORKING, BG, 0, self.summary())
+            label(281, 431, 247, 42, BODY, WORKING, BG, 0, self.summary())
         } else {
-            outside(UNINSTALL, 281, 485, 247, REG, true, "Remove helper")
+            outside(UNINSTALL, 281, 431, 247, REG, true, "Remove helper")
         }
-        531
+        477
     }
 }

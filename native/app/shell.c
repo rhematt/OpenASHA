@@ -18,7 +18,10 @@
 #include <xinput.h>
 #include <strsafe.h>
 #include <stdlib.h>
+#include <math.h>
 #include <wchar.h>
+#include <wctype.h>
+#include "commands.h"
 
 enum { LABEL, CARD, BUTTON, CHECK, SLIDE, NAMEBOX, BATTERY, METER, DOT, GLYPH };
 enum { TEXT, MUTED, BRAND, OK, WARN, BAD, BG, PANEL, LINE, ONBRAND, SOFT, HOVER, ONWARN };
@@ -31,7 +34,7 @@ typedef struct {
 } Item;
 typedef struct {
     HWND hwnd;
-    int dpi,scroll,total,width,n,old,focus;
+    int dpi,scroll,total,width,n,old,focus,layout,offset,inset;
     HFONT fonts[7]; HBRUSH brush;
     Item controls[320];
 } Page;
@@ -46,7 +49,16 @@ static HANDLE singleton;
 static int scaled(Page *p,int n){return MulDiv(n,p->dpi,96);}
 static RECT bounds(Page *p,Item *i){
     RECT r={scaled(p,i->x),scaled(p,i->y-p->scroll),scaled(p,i->x+i->w),scaled(p,i->y+i->h-p->scroll)};
+    if(p==&mainPage && p->layout){
+        r.top+=p->inset;r.bottom+=p->inset;
+        r.left=p->offset+MulDiv(i->x,p->layout,p->width);
+        r.right=i->kind==DOT ? r.left+scaled(p,i->w) : p->offset+MulDiv(i->x+i->w,p->layout,p->width);
+    }
     return r;
+}
+static double linearChannel(int component){
+    double s=component/255.0;
+    return s<=0.04045?s/12.92:pow((s+0.055)/1.055,2.4);
 }
 static void palette(void){
     DWORD light=1,sz=sizeof(light);
@@ -55,11 +67,25 @@ static void palette(void){
     highContrast=(h.dwFlags&HCF_HIGHCONTRASTON)!=0;
     RegGetValue(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",L"AppsUseLightTheme",RRF_RT_REG_DWORD,NULL,&light,&sz);
     dark=!light && !highContrast;
-    const COLORREF lightColors[]={RGB(24,35,50),RGB(76,94,111),RGB(0,99,170),RGB(13,123,80),RGB(148,83,0),RGB(177,41,49),
-        RGB(242,246,250),RGB(255,255,255),RGB(209,220,230),RGB(255,255,255),RGB(226,240,254),RGB(235,242,249),RGB(255,255,255)};
-    const COLORREF darkColors[]={RGB(247,249,252),RGB(177,194,210),RGB(110,199,255),RGB(101,218,166),RGB(255,195,93),RGB(255,142,142),
-        RGB(24,29,37),RGB(35,42,53),RGB(61,73,88),RGB(9,39,58),RGB(30,59,78),RGB(45,55,68),RGB(45,14,17)};
+    const COLORREF lightColors[]={RGB(26,26,26),RGB(90,90,90),RGB(0,95,184),RGB(15,107,59),RGB(134,78,0),RGB(177,41,49),
+        RGB(243,243,243),RGB(255,255,255),RGB(210,210,210),RGB(255,255,255),RGB(236,236,236),RGB(246,246,246),RGB(255,255,255)};
+    const COLORREF darkColors[]={RGB(250,250,250),RGB(196,196,196),RGB(96,205,255),RGB(92,218,150),RGB(255,196,90),RGB(255,142,142),
+        RGB(32,32,32),RGB(43,43,43),RGB(72,72,72),RGB(12,12,12),RGB(58,58,58),RGB(55,55,55),RGB(45,14,17)};
     CopyMemory(colors,dark?darkColors:lightColors,sizeof(colors));
+    DWORD accent=0;
+    if(!highContrast && RegGetValue(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\DWM",L"AccentColor",RRF_RT_REG_DWORD,NULL,&accent,&sz)==ERROR_SUCCESS){
+        // Use the Windows accent, with enough contrast for text on the accent
+        // button and selected sign-in option (at least 4.5:1 on SOFT).
+        int r=GetRValue(accent),g=GetGValue(accent),b=GetBValue(accent);
+        for(int i=0;i<16;i++){
+            double y=0.2126*linearChannel(r)+0.7152*linearChannel(g)+0.0722*linearChannel(b);
+            if(dark?y>=0.37:y<=0.14)break;
+            int target=dark?255:0;
+            r=(r*7+target)/8;g=(g*7+target)/8;b=(b*7+target)/8;
+        }
+        colors[BRAND]=RGB(r,g,b);
+        colors[ONBRAND]=dark?RGB(12,12,12):RGB(255,255,255);
+    }
     if(highContrast){
         int sys[]={COLOR_WINDOWTEXT,COLOR_WINDOWTEXT,COLOR_HIGHLIGHT,COLOR_WINDOWTEXT,COLOR_WINDOWTEXT,COLOR_HIGHLIGHT,COLOR_WINDOW,COLOR_WINDOW,COLOR_WINDOWTEXT,COLOR_HIGHLIGHTTEXT,COLOR_WINDOW,COLOR_WINDOW,COLOR_HIGHLIGHTTEXT};
         for(int i=0;i<13;i++) colors[i]=GetSysColor(sys[i]);
@@ -139,7 +165,7 @@ static void owner(Page *p,DRAWITEMSTRUCT *d){
     }
     BOOL hover=!!(d->itemState&ODS_HOTLIGHT),down=!!(d->itemState&ODS_SELECTED);
     BOOL active=i->enabled!=0;
-    int bg=i->style==1?BRAND:i->style==2?SOFT:i->style==3?BAD:PANEL;
+    int bg=i->style==1?BRAND:i->style==2?SOFT:i->style==3?BAD:dark && i->value?SOFT:PANEL;
     int fg=i->style==1?ONBRAND:i->style==2?BRAND:i->style==3?ONWARN:TEXT;
     int border=i->style==0?LINE:bg;
     if(i->kind==CHECK){
@@ -155,14 +181,18 @@ static void owner(Page *p,DRAWITEMSTRUCT *d){
         if(!active){bg=BG;fg=MUTED;border=LINE;}
         else if((down||hover) && i->style==0){bg=HOVER;border=BRAND;}
         else if(down){border=TEXT;OffsetRect(&r,0,1);}
-        box(dc,r,scaled(p,12),bg,border);
+        if(i->style==2 && highContrast){bg=BRAND;fg=ONBRAND;border=bg;}
+        box(dc,r,scaled(p,9),bg,border);
+        if(i->style==2 && active){
+            RECT marker={r.right/2-scaled(p,16),r.bottom-scaled(p,4),r.right/2+scaled(p,16),r.bottom};
+            box(dc,marker,scaled(p,4),fg,fg);
+        }
         InflateRect(&r,-scaled(p,6),0);
         int font=i->style==1||i->style==2?2:0;
         const WCHAR *icon=NULL;
         switch(i->id){
-        case 10:if(i->y==18)icon=L"\xe767";break;
-        case 11:if(i->y==18)icon=L"\xf270";break;
-        case 12:if(i->y==18)icon=L"\xe713";break;
+        case 11:if(!wcscmp(i->text,L"Hearing aids"))icon=L"\xf270";break;
+        case 12:if(!wcscmp(i->text,L"Settings"))icon=L"\xe713";break;
         case 16:icon=i->text[0]==L'M'?L"\xe74f":NULL;break;
         case 21:icon=L"\xe710";break;
         case 36:icon=L"\xe90f";break;
@@ -200,6 +230,7 @@ static LRESULT CALLBACK skin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DW
     if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,skin,id);
     return DefSubclassProc(hwnd,msg,w,l);
 }
+#include "desktop.h"
 static void showMain(void){
     ShowWindow(quick.hwnd,SW_HIDE);
     ShowWindow(mainPage.hwnd,IsIconic(mainPage.hwnd)?SW_RESTORE:SW_SHOW);
@@ -207,13 +238,14 @@ static void showMain(void){
 }
 static void showQuick(void){
     if(IsWindowVisible(quick.hwnd)){ ShowWindow(quick.hwnd,SW_HIDE);return; }
-    POINT pos; GetCursorPos(&pos);
+    POINT pos=anchor();
     MONITORINFO mon={sizeof(mon)};GetMonitorInfo(MonitorFromPoint(pos,MONITOR_DEFAULTTONEAREST),&mon);
     RECT a=mon.rcWork;
     int w=scaled(&quick,368),h=scaled(&quick,quick.total);
     int x=max(a.left,min(a.right-w-10,pos.x-w/2)),y=max(a.top,min(a.bottom-h-10,pos.y-h-8));
     SetWindowPos(quick.hwnd,HWND_TOPMOST,x,y,w,h,SWP_SHOWWINDOW);
     SetForegroundWindow(quick.hwnd);
+    SetFocus(GetDlgItem(quick.hwnd,CMD_MUTE));
 }
 static void reposition(Page *p){
     RECT client; GetClientRect(p->hwnd,&client);
@@ -222,6 +254,9 @@ static void reposition(Page *p){
         p->scroll=min(max(p->scroll,0),max(0,p->total-height));
         SCROLLINFO si={sizeof(si),SIF_PAGE|SIF_RANGE|SIF_POS,0,p->total-1,(UINT)height,p->scroll,0};
         SetScrollInfo(p->hwnd,SB_VERT,&si,TRUE);
+        GetClientRect(p->hwnd,&client);
+        p->layout=min(client.right,scaled(p,740));p->offset=(client.right-p->layout)/2;
+        p->inset=max(0,(client.bottom-scaled(p,p->total))/2);
     }
     for(int k=0;k<p->n;k++){
         Item *i=&p->controls[k];if(!i->hwnd)continue;
@@ -242,27 +277,67 @@ static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
     Page *p=(Page*)GetWindowLongPtr(hwnd,GWLP_USERDATA);
     if(msg==WM_NCCREATE){p=((CREATESTRUCT*)l)->lpCreateParams;p->hwnd=hwnd;SetWindowLongPtr(hwnd,GWLP_USERDATA,(LONG_PTR)p);}
     if(!p)return DefWindowProc(hwnd,msg,w,l);
-    if(reborn && msg==reborn){Shell_NotifyIcon(NIM_ADD,&tray);return 0;}
+    if(p==&mainPage && reborn && msg==reborn){
+        registered=FALSE;releaseTaskbar();syncTray();
+        PostMessage(hwnd,CLICK,REDRAW,0);return 0;
+    }
+    if(p==&mainPage && taskbarCreated && msg==taskbarCreated){
+        bindTaskbar();PostMessage(hwnd,CLICK,REDRAW,0);return 0;
+    }
     switch(msg){
-    case WM_DRAWITEM: owner(p,(DRAWITEMSTRUCT*)l);return TRUE;
+    case WM_MEASUREITEM:
+        if(((MEASUREITEMSTRUCT*)l)->CtlType==ODT_MENU)return measureHeading((MEASUREITEMSTRUCT*)l);
+        break;
+    case WM_DRAWITEM:
+        if(((DRAWITEMSTRUCT*)l)->CtlType==ODT_MENU)return paintHeading((DRAWITEMSTRUCT*)l);
+        owner(p,(DRAWITEMSTRUCT*)l);return TRUE;
+    case WM_MENUCHAR:
+        if(barBrush && (HMENU)l==GetMenu(hwnd)){
+            for(UINT n=0;n<ARRAYSIZE(headings);n++)
+                if(towupper(LOWORD(w))==headings[n].caption[1])return MAKELRESULT(n,MNC_EXECUTE);
+        }else if(openPopup && (HMENU)l==openPopup){
+            for(int n=0;n<GetMenuItemCount(openPopup) && n<(int)ARRAYSIZE(commands);n++){
+                WCHAR *key=wcschr(commands[n].label,L'&');
+                if(key && towupper(key[1])==towupper(LOWORD(w)) &&
+                    !(GetMenuState(openPopup,n,MF_BYPOSITION)&(MF_DISABLED|MF_GRAYED)))
+                    return MAKELRESULT(n,MNC_EXECUTE);
+            }
+        }
+        break;
     case WM_PAINT:paint(p);return 0;
     case WM_ERASEBKGND:return 1;
     case WM_CTLCOLORSTATIC:case WM_CTLCOLOREDIT:{
         SetBkColor((HDC)w,colors[PANEL]);SetTextColor((HDC)w,colors[TEXT]);return (LRESULT)p->brush;
     }
-    case WM_SETTINGCHANGE:case WM_THEMECHANGED:case WM_SYSCOLORCHANGE:
-        if(p->dpi){palette();fonts(p);PostMessage(hwnd,CLICK,REDRAW,0);}
+    case WM_SETTINGCHANGE:case WM_THEMECHANGED:case WM_SYSCOLORCHANGE:case WM_DWMCOLORIZATIONCOLORCHANGED:
+        if(p->dpi){
+            palette();fonts(p);
+            if(p==&mainPage){releaseIcons();currentLamp=-1;styleBar(hwnd);}
+            RedrawWindow(hwnd,NULL,NULL,RDW_INVALIDATE|RDW_ALLCHILDREN);
+            PostMessage(hwnd,CLICK,REDRAW,0);
+        }
         break;
     case WM_DPICHANGED:{
         RECT *r=(RECT*)l;p->dpi=HIWORD(w);fonts(p);
+        if(p==&mainPage)styleBar(hwnd);
         SetWindowPos(hwnd,NULL,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);
         PostMessage(hwnd,CLICK,REDRAW,0);break;
     }
     case WM_ACTIVATE:
         if(p==&quick&&LOWORD(w)==WA_INACTIVE)ShowWindow(hwnd,SW_HIDE);
         break;
+    case WM_GETMINMAXINFO:
+        if(p==&mainPage && p->dpi){
+            MINMAXINFO *limits=(MINMAXINFO*)l;
+            RECT minSize={0,0,scaled(p,508),scaled(p,320)};
+            AdjustWindowRectExForDpi(&minSize,WS_OVERLAPPEDWINDOW,TRUE,WS_EX_APPWINDOW,p->dpi);
+            limits->ptMinTrackSize.x=minSize.right-minSize.left+GetSystemMetricsForDpi(SM_CXVSCROLL,p->dpi);
+            limits->ptMinTrackSize.y=minSize.bottom-minSize.top;
+            return 0;
+        }
+        break;
     case WM_SIZE:
-        if(w==SIZE_MINIMIZED && p==&mainPage&&hideMin)ShowWindow(hwnd,SW_HIDE);
+        if(w==SIZE_MINIMIZED && p==&mainPage&&hideMin&&registered)ShowWindow(hwnd,SW_HIDE);
         else if(w!=SIZE_MINIMIZED&&p->dpi)PostMessage(hwnd,CLICK,REDRAW,0);
         break;
     case WM_MOUSEWHEEL:if(p==&mainPage){p->scroll-=GET_WHEEL_DELTA_WPARAM(w)/WHEEL_DELTA*52;reposition(p);}return 0;
@@ -276,47 +351,47 @@ static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
     }return 0;
     case WM_HSCROLL:
         if(l)PostMessage(hwnd,CLICK,GetDlgCtrlID((HWND)l),SendMessage((HWND)l,TBM_GETPOS,0,0));return 0;
-    case WM_COMMAND:if(HIWORD(w)==BN_CLICKED&&l){PostMessage(hwnd,CLICK,LOWORD(w),0);return 0;}break;
+    case WM_ENTERMENULOOP:menuTracking=TRUE;break;
+    case WM_EXITMENULOOP:
+        if(openPopup)popupStyle(openPopup,FALSE);
+        menuTracking=FALSE;
+        break;
+    case WM_INITMENUPOPUP:
+        if(!HIWORD(l) && p==&mainPage){
+            prepareMenu((HMENU)w);
+            if(menuTracking)popupStyle((HMENU)w,TRUE);
+        }
+        break;
+    case WM_UNINITMENUPOPUP:
+        if(p==&mainPage)popupStyle((HMENU)w,FALSE);
+        break;
+    case WM_COMMAND:
+        if(HIWORD(w)==THBN_CLICKED && !l){desktopCommand(LOWORD(w),stateFlags);return 0;}
+        if(!l && p==&mainPage && HIWORD(w)<=1){menuAction(LOWORD(w));return 0;}
+        if(HIWORD(w)==BN_CLICKED&&l){
+            UINT id=LOWORD(w);
+            if(id==CMD_PRIMARY||id==CMD_PHONE||id==CMD_MUTE)desktopCommand(id,stateFlags);
+            else PostMessage(hwnd,CLICK,id,0);
+            return 0;
+        }
+        break;
     case WM_CLOSE:if(p==&quick)ShowWindow(hwnd,SW_HIDE);else PostMessage(hwnd,CLICK,CLOSE_APP,0);return 0;
     case WM_QUERYENDSESSION:PostMessage(hwnd,CLICK,ENDING,0);return TRUE;
     case ACTIVATE:showMain();break;
-    case TRAY:if(l==WM_LBUTTONUP||l==WM_RBUTTONUP||l==NIN_KEYSELECT)showQuick();break;
+    case TRAY:trayEvent(w,l);return 0;
     }
     return DefWindowProc(hwnd,msg,w,l);
-}
-static HICON statusIcon(int c){
-    int size=32;HDC desk=GetDC(NULL),dc=CreateCompatibleDC(desk);
-    HBITMAP color=CreateCompatibleBitmap(desk,size,size),mask=CreateBitmap(size,size,1,1,NULL);
-    HBITMAP old=SelectObject(dc,color);PatBlt(dc,0,0,size,size,BLACKNESS);
-    HICON icon=LoadIcon(instance,MAKEINTRESOURCE(101));
-    DrawIconEx(dc,0,0,icon,30,30,0,NULL,DI_NORMAL);
-    RECT r={15,15,32,32};box(dc,r,17,c,BG);
-    SelectObject(dc,mask);PatBlt(dc,0,0,size,size,WHITENESS);
-    DrawIconEx(dc,0,0,icon,30,30,0,NULL,DI_MASK);
-    SelectObject(dc,GetStockObject(BLACK_PEN));SelectObject(dc,GetStockObject(BLACK_BRUSH));
-    Ellipse(dc,15,15,32,32);
-    SelectObject(dc,old);
-    ICONINFO ii={TRUE,0,0,mask,color};HICON result=CreateIconIndirect(&ii);
-    DeleteObject(mask);DeleteObject(color);DeleteDC(dc);ReleaseDC(NULL,desk);
-    return result;
-}
-void oa_status(int color,const WCHAR *message,int minimize){
-    hideMin=minimize;
-    if(color==currentLamp && !wcscmp(tray.szTip,message))return;
-    BOOL first=currentLamp<0;currentLamp=color;
-    HICON old=tray.hIcon;tray.hIcon=statusIcon(color);
-    StringCchCopyNW(tray.szTip,128,message,127);
-    Shell_NotifyIcon(first?NIM_ADD:NIM_MODIFY,&tray);
-    if(old) DestroyIcon(old);
 }
 static BOOL initPage(Page *p,int width,int height,DWORD style,DWORD ex){
     p->dpi=GetDpiForSystem(); p->width=width;
     RECT client={0,0,scaled(p,width),scaled(p,height)},work;
-    AdjustWindowRectExForDpi(&client,style,FALSE,ex,p->dpi);
+    HMENU menu=p==&mainPage?LoadMenu(instance,MAKEINTRESOURCE(ID_MAIN)):NULL;
+    if(p==&mainPage && !menu)return FALSE;
+    AdjustWindowRectExForDpi(&client,style,menu!=NULL,ex,p->dpi);
     SystemParametersInfo(SPI_GETWORKAREA,0,&work,0);
     int w=client.right-client.left,h=min(work.bottom-work.top,client.bottom-client.top);
     HWND hwnd=CreateWindowEx(ex,L"OpenASHA.Native.Window",p==&quick?L"OpenASHA quick controls":L"OpenASHA  ·  Native preview",
-        style|WS_CLIPCHILDREN,work.left+(work.right-work.left-w)/2,work.top+(work.bottom-work.top-h)/2,w,h,NULL,NULL,instance,p);
+        style|WS_CLIPCHILDREN,work.left+(work.right-work.left-w)/2,work.top+(work.bottom-work.top-h)/2,w,h,NULL,menu,instance,p);
     if(!hwnd)return FALSE;
     p->dpi=GetDpiForWindow(hwnd);fonts(p);
     int round=2;DwmSetWindowAttribute(hwnd,33,&round,sizeof(round));
@@ -332,28 +407,38 @@ int oa_init(void){
         return 0;
     }
     INITCOMMONCONTROLSEX ic={sizeof(ic),ICC_STANDARD_CLASSES|ICC_BAR_CLASSES};InitCommonControlsEx(&ic);
+    SetCurrentProcessExplicitAppUserModelID(APP_ID);
+    keys=LoadAccelerators(instance,MAKEINTRESOURCE(ID_KEYS));
+    if(!keys)return -1;
+    reborn=RegisterWindowMessage(L"TaskbarCreated");
+    taskbarCreated=RegisterWindowMessage(L"TaskbarButtonCreated");
     palette();
     WNDCLASSEX wc={sizeof(wc)};
     wc.hInstance=instance;wc.lpfnWndProc=proc;wc.hCursor=LoadCursor(NULL,IDC_ARROW);
     wc.hIcon=LoadIcon(instance,MAKEINTRESOURCE(101));wc.lpszClassName=L"OpenASHA.Native.Window";
     if(!RegisterClassEx(&wc))return -1;
-    if(!initPage(&mainPage,552,594,WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_VSCROLL,WS_EX_APPWINDOW))return -1;
+    if(!initPage(&mainPage,552,468,WS_OVERLAPPEDWINDOW|WS_VSCROLL,WS_EX_APPWINDOW))return -1;
     if(!initPage(&quick,368,340,WS_POPUP,WS_EX_TOOLWINDOW|WS_EX_TOPMOST))return -1;
-    reborn=RegisterWindowMessage(L"TaskbarCreated");
+    styleBar(mainPage.hwnd);
     tray.cbSize=sizeof(tray);tray.hWnd=mainPage.hwnd;tray.uID=1;
-    tray.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP;tray.uCallbackMessage=TRAY;
+    tray.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP|NIF_SHOWTIP;tray.uCallbackMessage=TRAY;
     SetTimer(mainPage.hwnd,1,45,NULL);
     return 1;
 }
 void oa_display(int mode){
     if(mode==1)showMain();
-    else if(mode==0)ShowWindow(mainPage.hwnd,SW_HIDE);
+    else if(mode==0)ShowWindow(mainPage.hwnd,registered?SW_HIDE:SW_MINIMIZE);
+    else if(mode==3)showQuick();
     else ShowWindow(quick.hwnd,SW_HIDE);
 }
 void oa_destroy(void){
-    Shell_NotifyIcon(NIM_DELETE,&tray);
+    KillTimer(mainPage.hwnd,1);
+    if(registered)Shell_NotifyIcon(NIM_DELETE,&tray);
+    releaseTaskbar();releaseIcons();
     if(tray.hIcon)DestroyIcon(tray.hIcon);
     DestroyWindow(quick.hwnd);DestroyWindow(mainPage.hwnd);
+    if(barBrush)DeleteObject(barBrush);
+    if(barFont)DeleteObject(barFont);
     CloseHandle(singleton);
 }
 void oa_begin(int isquick,int reset){
@@ -431,11 +516,25 @@ int oa_wait(int *value){
     MSG m;
     while(GetMessage(&m,NULL,0,0)>0){
         if(m.message==CLICK){*value=(int)m.lParam;return (int)m.wParam;}
-        if(m.message==WM_TIMER&&m.hwnd==mainPage.hwnd){gamepad();return TICK;}
+        if(m.message==WM_TIMER&&m.hwnd==mainPage.hwnd){checkTray();gamepad();return TICK;}
         HWND active=GetForegroundWindow();
         if(active==mainPage.hwnd||active==quick.hwnd){
+            if(active==mainPage.hwnd && TranslateAccelerator(mainPage.hwnd,keys,&m))continue;
+            if(m.message==WM_KEYDOWN && m.wParam=='A' && (GetKeyState(VK_CONTROL)&0x8000)
+                && active==mainPage.hwnd && GetFocus() && GetFocus()==editField()){
+                menuAction(CMD_SELECT);continue;
+            }
+            if((m.message==WM_KEYDOWN || m.message==WM_SYSKEYDOWN) && (m.wParam==VK_APPS ||
+                    (m.wParam==VK_F10 && (GetKeyState(VK_SHIFT)&0x8000)))){
+                HWND focus=GetFocus();Item *i=NULL;
+                if(focus && GetParent(focus)==active)i=(Item*)GetWindowLongPtr(focus,GWLP_USERDATA);
+                if(!i||i->kind!=NAMEBOX){
+                    RECT r;GetWindowRect(focus?focus:active,&r);
+                    POINT point={r.left,r.bottom};showMenu(point,FALSE);continue;
+                }
+            }
             if(m.message==WM_KEYDOWN&&m.wParam==VK_ESCAPE){
-                if(active==quick.hwnd){ShowWindow(quick.hwnd,SW_HIDE);continue;}
+                if(active==quick.hwnd){ShowWindow(quick.hwnd,SW_HIDE);if(registered)Shell_NotifyIcon(NIM_SETFOCUS,&tray);continue;}
                 return ESCAPE;
             }
             if(m.message==WM_KEYDOWN&&m.wParam==VK_RETURN){
@@ -472,14 +571,15 @@ static HRESULT shortcut(int set,int *mode){
     if(!*mode){if(exists&&!DeleteFile(path))hr=HRESULT_FROM_WIN32(GetLastError());goto end;}
     hr=IShellLinkW_SetPath(link,exe);if(FAILED(hr))goto end;
     hr=IShellLinkW_SetArguments(link,*mode==2?L"--tray":L"");if(FAILED(hr))goto end;
+    hr=stampShortcut(link);if(FAILED(hr))goto end;
     hr=IPersistFile_Save(file,path,TRUE);
 end:
     if(file)IPersistFile_Release(file);IShellLinkW_Release(link);return hr;
 }
 int oa_startup(int mode){int out=mode;return FAILED(shortcut(mode>=0,&out))?-1:out;}
 void oa_settings(int item){
-    LPCWSTR pages[]={L"ms-settings:sound",L"ms-settings:apps-volume",L"ms-settings:startupapps"};
-    if(item>=0 && item<3)ShellExecute(mainPage.hwnd,L"open",pages[item],NULL,NULL,SW_SHOWNORMAL);
+    LPCWSTR pages[]={L"ms-settings:sound",L"ms-settings:apps-volume",L"ms-settings:startupapps",L"ms-settings:taskbar"};
+    if(item>=0 && item<4)ShellExecute(mainPage.hwnd,L"open",pages[item],NULL,NULL,SW_SHOWNORMAL);
 }
 int oa_protect(int protect,BYTE *data,DWORD size,BYTE *output,DWORD capacity){
     DATA_BLOB in={size,data},out={0};

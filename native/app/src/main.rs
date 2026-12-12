@@ -130,8 +130,7 @@ impl App {
                     NEW
                 }
             }
-            View::Settings => SETTINGS,
-            View::Sets => SETS,
+            View::Settings | View::Sets => HOME,
             View::Edit(..) => NAME,
             View::New => SCAN,
             View::Phone => FIND_PHONE,
@@ -390,7 +389,20 @@ impl App {
         if self.closing {
             return Ok(());
         }
-        if !matches!(id, 1..=5 | SLIDER | MUTE) {
+        // A disconnect can arrive between selecting Stop and handling it.
+        // Reject stale commands before they can invert into Connect or Unmute.
+        if value & 0x100 != 0 {
+            let mask = match id {
+                PRIMARY => 1 | 2 | 64,
+                MUTE => 4,
+                RELEASE => 8 | 16,
+                _ => 0,
+            };
+            if (self.desktop_flags() ^ value) & mask != 0 {
+                return Ok(());
+            }
+        }
+        if !matches!(id, 1..=5 | SLIDER | MUTE | QUICK | TASKBAR) {
             self.error = None;
             self.info.clear()
         }
@@ -401,9 +413,11 @@ impl App {
                 View::Phone|View::Recovery=>self.go(View::Settings),_=>self.go(View::Home)},
             4=>self.focus=0,
             HOME|OPEN=>{self.go(View::Home);unsafe{oa_display(1)}},
-            SETS=>{self.refresh()?;self.go(View::Sets)},
+            SETS=>{self.refresh()?;self.go(View::Sets);unsafe{oa_display(1)}},
+            QUICK=>unsafe{oa_display(3)},
+            TASKBAR=>unsafe{oa_settings(3)},
             SETTINGS=>{self.startup=unsafe{oa_startup(-1)};self.go(View::Settings);unsafe{oa_display(1)}},
-            DETAIL=>self.go(View::Details),
+            DETAIL=>{self.go(View::Details);unsafe{oa_display(1)}},
             MIXER=>unsafe{oa_settings(1)},SOUND=>unsafe{oa_settings(0)},SIGNIN=>unsafe{oa_settings(2)},
             PRIMARY if self.busy()=>{if self.interruptible(){self.stop()}},
             PRIMARY if self.pair().is_none()=>{self.go(View::New);unsafe{oa_display(1)}},
@@ -414,6 +428,11 @@ impl App {
             MUTE=>self.level(if self.volume==0{self.previous}else{0}),
             SLIDER=>self.level(value.clamp(0,100)as u8),
             NEW if !self.busy()=>self.go(View::New),
+            RENAME if !self.busy()=>{
+                if let Some(pair)=self.pair(){
+                    self.go(View::Edit(pair.key.clone(),pair.name.clone(),false));
+                }
+            },
             IMPORT if !self.busy()=>{
                 if confirm("Copy saved pairs?","Copy encrypted hearing aid pairings from the installed OpenASHA to this preview? The originals are unchanged. Phone priority and startup preferences stay separate."){
                     let count=store::import(&self.root)?;self.refresh()?;self.go(View::Sets);
@@ -483,7 +502,7 @@ impl App {
         }
         let auto = !setup && self.pair().is_some() && self.selected == self.options.auto;
         self.draw();
-        if !tray || setup {
+        if !tray || setup || unsafe { oa_desktop_state() } & 1 == 0 {
             unsafe { oa_display(1) }
         }
         if auto {

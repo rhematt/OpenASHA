@@ -1,9 +1,82 @@
 #include <windows.h>
+#include "commands.h"
+#pragma code_page(65001)
+
+ID_MAIN MENU
+BEGIN
+ POPUP "&File"
+ BEGIN
+  MENUITEM "&Add hearing aids...\tCtrl+N", CMD_NEW
+  MENUITEM "&Copy saved pairs...", CMD_IMPORT
+  MENUITEM SEPARATOR
+  MENUITEM "&Hide to tray", CMD_HIDE
+  MENUITEM "E&xit OpenASHA\tCtrl+Q", CMD_EXIT
+ END
+ POPUP "&Edit"
+ BEGIN
+  MENUITEM "&Rename selected pair...\tF2", CMD_RENAME
+  MENUITEM SEPARATOR
+  MENUITEM "&Undo\tCtrl+Z", CMD_UNDO
+  MENUITEM SEPARATOR
+  MENUITEM "Cu&t\tCtrl+X", CMD_CUT
+  MENUITEM "&Copy\tCtrl+C", CMD_COPY
+  MENUITEM "&Paste\tCtrl+V", CMD_PASTE
+  MENUITEM "&Delete\tDel", CMD_DELETE
+  MENUITEM SEPARATOR
+  MENUITEM "Select &all\tCtrl+A", CMD_SELECT
+ END
+ POPUP "&View"
+ BEGIN
+  MENUITEM "&Playback\tCtrl+1", CMD_HOME
+  MENUITEM "&Hearing aids\tCtrl+2", CMD_SETS
+  MENUITEM SEPARATOR
+  MENUITEM "&Device details", CMD_DETAIL
+  MENUITEM "&Quick controls\tCtrl+Shift+Q", CMD_QUICK
+ END
+ POPUP "&Playback"
+ BEGIN
+  MENUITEM "&Connect", CMD_PRIMARY
+  MENUITEM "&Mute hearing aids\tCtrl+M", CMD_MUTE
+  MENUITEM SEPARATOR
+  MENUITEM "&Release to phone", CMD_PHONE
+ END
+ POPUP "&Settings"
+ BEGIN
+  MENUITEM "Open &settings\tCtrl+3", CMD_SETTINGS
+  MENUITEM "&iPhone priority...", CMD_IPHONE
+  MENUITEM SEPARATOR
+  MENUITEM "Windows &sound settings", CMD_SOUND
+  MENUITEM "&Volume mixer", CMD_MIXER
+  MENUITEM "&Taskbar settings", CMD_TASKBAR
+  MENUITEM "Windows start&up apps", CMD_STARTUP
+ END
+ POPUP "&Help"
+ BEGIN
+  MENUITEM "&User guide\tF1", CMD_GUIDE
+  MENUITEM "&Setup and recovery", CMD_SETUP
+  MENUITEM SEPARATOR
+  MENUITEM "&About OpenASHA Native", CMD_ABOUT
+ END
+END
+
+ID_KEYS ACCELERATORS
+BEGIN
+ "N", CMD_NEW, VIRTKEY, CONTROL
+ "Q", CMD_QUICK, VIRTKEY, CONTROL, SHIFT
+ "Q", CMD_EXIT, VIRTKEY, CONTROL
+ "M", CMD_MUTE, VIRTKEY, CONTROL
+ "1", CMD_HOME, VIRTKEY, CONTROL
+ "2", CMD_SETS, VIRTKEY, CONTROL
+ "3", CMD_SETTINGS, VIRTKEY, CONTROL
+ VK_OEM_COMMA, CMD_SETTINGS, VIRTKEY, CONTROL
+ VK_F2, CMD_RENAME, VIRTKEY
+ VK_F1, CMD_GUIDE, VIRTKEY
+END
 1 RT_MANIFEST "app.manifest"
 101 ICON "../../assets/OpenASHA.ico"
 1 VERSIONINFO
- FILEVERSION 0,2,0,0
- PRODUCTVERSION 0,2,0,0
+ FILEVERSION 0,2,1,0
+ PRODUCTVERSION 0,2,1,0
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
  BEGIN
@@ -12,9 +85,9 @@
    BLOCK "040904b0"
    BEGIN
     VALUE "FileDescription", "OpenASHA native preview\0"
-    VALUE "FileVersion", "0.2.0.0\0"
+    VALUE "FileVersion", "0.2.1.0\0"
     VALUE "ProductName", "OpenASHA\0"
-    VALUE "ProductVersion", "0.2.0-preview\0"
+    VALUE "ProductVersion", "0.2.1-preview\0"
    END
   END
   BLOCK "VarFileInfo"

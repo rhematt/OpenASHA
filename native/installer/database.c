@@ -134,6 +134,8 @@ static void metadata(void) {
     row("HasMenu\t1\tSoftware\\OpenASHA\\NativeInstaller\tMenu\t#1\tMenu");
     table("Shortcut");
     row("Launch\tProgramMenuFolder\tOANATIVE|" APP "\tMenu\t[#AppExe]\t\tOpen the native preview.\t\tHearing.ico\t0\t1\tAppDir");
+    table("MsiShortcutProperty");
+    row("NativeID\tLaunch\tSystem.AppUserModel.ID\tOpenASHA.Project.Native");
 }
 
 static void initial(void) {
