@@ -28,6 +28,14 @@ The first reading showed 119 ms for the Start handshake and a longest interval o
 - Inspected real Win32 controls on the handheld. Verified text and checkbox roles, review before scanning, importing, renaming a disposable profile and an idle exit.
 - Checked the MSI database, wizard links, tab cycles, default actions, package identity, cabinet and file list. Compared the portable archive and checksums against staged files. No real pairing material or private test fixtures belong in either package.
 
+## Desktop checks in 0.2.1
+
+With playback disconnected, Windows 11 accepted the notification icon, taskbar overlay and three thumbnail buttons. The six native menus exposed accessible names. The Settings and Playback shortcuts, quick controls, keyboard context menu, dark menu bar, maximize and restore controls and single-instance recovery after hiding were exercised on the handheld. Initial tests used an empty profile. The packaged app reopened the existing saved pair and displayed its quick controls at 30%. The pairing files were unchanged. The earlier bilateral audio result applies to the 0.2.0 listening trial.
+
+A calculation sampled 4,096 RGB accent colours in each theme, stepping each channel by 17. The lowest contrast ratio across the primary button text and selected sign-in text was 4.54 to 1 or better. This checks the colour calculation. The device was inspected in dark mode. The packaged MSI and ZIP matched their checksums and contained the same five files. The MSI shortcut property matched the process application ID.
+
+Still to check on a desktop session are direct clicks inside Explorer's hidden icons and thumbnail toolbar, live status changes during streaming, Explorer restart and high-contrast mode.
+
 ## Still to verify
 
 Fresh service installation and recovery after a crash, MSI installation, repair and removal, enrollment of a new set, hardware volume buttons, automatic phone handoff, extended gaming sessions, sleep and resume, one-ear recovery over the air, and sign-in directly into Xbox mode all need separate physical trials. The preview still uses the radio exclusively.
