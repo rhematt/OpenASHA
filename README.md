@@ -2,22 +2,28 @@
 
 OpenASHA streams stereo Windows audio to paired Bluetooth hearing aids that implement Audio Streaming for Hearing Aids (ASHA). It captures the Windows application mix and sends a separate G.722 stream to each aid.
 
-**v0.1.0 preview.** The supported hardware scope is narrow. Bilateral playback has been verified with Oticon Real 1 hearing aids and a MediaTek MT7922 USB Bluetooth function. Check [compatibility](docs/compatibility.md) before installing.
+**v0.1.1 preview.** The supported hardware scope is narrow. Bilateral playback has been verified with Oticon Real 1 hearing aids and a MediaTek MT7922 USB Bluetooth function. Check [compatibility](docs/compatibility.md) before installing.
 
 ## Get started
 
 1. Download `OpenASHA-Windows-x64.msi` and its SHA-256 checksum from [GitHub Releases](https://github.com/rhematt/OpenASHA/releases). A portable ZIP is also available.
-2. Install OpenASHA and launch it from the Start menu. Follow [installation and first use](docs/setup.md) to prepare the app and install the Bluetooth helper. The Bluetooth helper requires one-time administrator approval.
+2. Install 64-bit Python 3.11 and run the Windows setup wizard. Choose **Finish** to open OpenASHA. Follow [installation and first use](docs/setup.md) to prepare playback and approve the Bluetooth helper once.
 3. Choose **Add hearing aids**, find your set and enter a name. Select **Connect** and start playback at a comfortable level.
 
 OpenASHA uses the supported Bluetooth radio exclusively when scanning, pairing or streaming. Keep a wired keyboard or built-in controls available. **Stop** returns the radio to its Windows driver. Pause media before stopping because Windows can resume playback through the speakers.
+
+## Quick controls
+
+Click the OpenASHA icon in the Windows notification area to check both batteries, adjust volume, mute playback or release the aids to a phone. Choose the hearing aid name to open the dashboard. [Icon colours and controls](docs/setup.md#notification-area).
+
+![Quick controls showing example battery readings and stereo audio levels](docs/quick-controls.png)
 
 ## What works
 
 - Stereo playback using saved, encrypted pairings.
 - Multiple saved hearing-aid sets, with custom names and removal from OpenASHA.
 - Stream volume, mute and left and right battery readings when the aids expose supported battery data.
-- Background playback from the Windows notification area. The installer adds a sign-in shortcut that starts the app in the tray. You choose when to connect.
+- Background playback from the Windows notification area. The wizard offers a sign-in shortcut that starts the app in the tray. You choose when to connect.
 
 ASHA carries playback audio only. Calls and game chat can use your existing Windows microphone. OpenASHA uses Windows loopback capture and does not add a playback device to Sound settings. Some protected audio or apps with separate routing may be unavailable. Start with the [compatibility guide](docs/compatibility.md).
 

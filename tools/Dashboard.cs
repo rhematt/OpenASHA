@@ -32,7 +32,7 @@ namespace OpenHearing {
         readonly CheckBox automatic;
         string selected, action, saved, lastStatus="";
         bool closing, stopping, changing, released, running, draining;
-        int last=-1, previous=30, ticks;
+        int last=-1, previous=30;
         volatile string error;
         Mixer mixer;
         Process child;
@@ -64,32 +64,21 @@ namespace OpenHearing {
                 for(int i=0;i<10;i++)panel.Children.Add(new Border {CornerRadius=new CornerRadius(1),Margin=new Thickness(0.55,0,0.55,0),Background=Brush("Line")});
             }
             InitSets();
-            tray.Icon=icon; tray.Text="OpenASHA";tray.Visible=true;
-            tray.MouseClick+=delegate(object sender,Forms.MouseEventArgs e) { if(e.Button==Forms.MouseButtons.Left) Show(); };
-            var menu=new Forms.ContextMenuStrip();
-            menu.Items.Add("Open OpenASHA",null,delegate{Show();});
-            menu.Items.Add("Connect / Stop",null,delegate{if(connect.IsEnabled && !EditingSets) Toggle();});
-            menu.Items.Add("Release / Resume",null,delegate{if(phone.IsEnabled) Phone();});
-            menu.Items.Add("iPhone media priority…",null,delegate{
-                if(child!=null && !released){MessageBox.Show(win,"Stop or release the aids first so Windows can reach your phone.","OpenASHA");return;}
-                try{Process.Start(new ProcessStartInfo(FilePath.Combine(root,@"build\MediaPriority.exe"),"setup"){UseShellExecute=false,CreateNoWindow=true});}
-                catch(Exception e){SetStatus(e.Message,false);}
-            });
-            menu.Items.Add("Mute / Unmute",null,delegate{Mute();});
-            menu.Items.Add("Exit",null,delegate{closing=true;win.Close();});
-            tray.ContextMenuStrip=menu;
+            InitTray(icon);
             win.StateChanged+=delegate { if(win.WindowState==WindowState.Minimized)win.Hide(); };
             win.Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e) {
                 if(!closing){e.Cancel=true;win.Hide();return;}
                 if(child!=null){e.Cancel=true;Stop();}
             };
             Application.Current.SessionEnding+=delegate{closing=true;if(child!=null)Stop();};
-            win.Closed+=delegate {timer.Stop();tray.Visible=false;tray.Dispose();if(mixer!=null)mixer.Dispose();icon.Dispose();};
+            win.Closed+=delegate {timer.Stop();DisposeTray();if(mixer!=null)mixer.Dispose();icon.Dispose();};
             win.Loaded+=delegate {
-                if(startingHidden){win.Hide();startingHidden=false;}
+                if(startingHidden){
+                    win.Hide();win.Opacity=1;win.ShowActivated=true;startingHidden=false;
+                }
                 if(mixer!=null)return;
                 try {mixer=new Mixer(); UpdateInput();timer.Tick+=Poll;timer.Start();}
-                catch(Exception e){SetStatus(e.Message,false);connect.IsEnabled=false;}
+                catch(Exception e){SetStatus(e.Message,false,true);connect.IsEnabled=false;}
                 if(win.IsVisible)OfferSetup();
             };
             slider.ValueChanged+=delegate { if(!changing && mixer!=null)SetLevel((int)slider.Value); };
@@ -105,17 +94,52 @@ namespace OpenHearing {
         }
         void Show(){
             if(closing)return;
-            win.ShowInTaskbar=true;win.WindowState=WindowState.Normal;win.Show();win.Activate();
+            if(panel!=null)panel.Hide();
+            win.ShowInTaskbar=true;win.Show();win.WindowState=WindowState.Normal;win.Activate();
             OfferSetup();
         }
+        string BindingFile {
+            get { return FilePath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                @"OpenASHA Radio\binding.txt"); }
+        }
+        string PreparationMarker { get {return FilePath.Combine(root,@"build\setup-pending");} }
+
         bool NeedsSetup(){
-            return File.Exists(FilePath.Combine(root,"Prepare OpenASHA.cmd")) &&
-                (!File.Exists(FilePath.Combine(root,@"build\exclusive\venv\Scripts\python.exe")) ||
-                 !File.Exists(FilePath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                    @"OpenASHA Radio\binding.txt")));
+            return File.Exists(PreparationMarker) ||
+                   !File.Exists(FilePath.Combine(root,@"build\exclusive\venv\Scripts\python.exe")) ||
+                   !File.Exists(BindingFile);
         }
         void OfferSetup(){
-            if(!setupOffered && NeedsSetup())Ready();
+            if(!setupOffered && !setupRunning && NeedsSetup())Ready();
+        }
+        void RunSetupStep(string program,string arguments,string message,string failure){
+            win.Dispatcher.BeginInvoke((Action)delegate{SetStatus(message,false);});
+            var info=new ProcessStartInfo(program,arguments){
+                WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true
+            };
+            using(var tool=Process.Start(info)){
+                tool.WaitForExit();
+                if(tool.ExitCode!=0)throw new InvalidOperationException(failure);
+            }
+        }
+        void PreparePlayback(){
+            string tools=FilePath.Combine(root,"build");
+            string radio=FilePath.Combine(tools,"exclusive-radio.exe");
+            RunSetupStep(radio,"detect","Checking Bluetooth…",
+                "Make sure the supported MediaTek adapter is on and using its original Windows driver.");
+            RunSetupStep(FilePath.Combine(tools,"speaker-level.exe"),"--check","Checking speakers…",
+                "Select the built-in speakers as the default Windows output.");
+            RunSetupStep(FilePath.Combine(tools,"live-audio.exe"),"--probe","Checking Windows audio…",
+                "Windows playback capture is unavailable. Check your audio output and try again.");
+            File.WriteAllText(PreparationMarker,"pending");
+            RunSetupStep(FilePath.Combine(Environment.SystemDirectory,"cmd.exe"),"/d /c call \"Prepare OpenASHA.cmd\"",
+                "Preparing playback software…","Check your internet connection and 64-bit Python 3.11 installation.");
+            if(!File.Exists(BindingFile))
+                RunSetupStep(FilePath.Combine(tools,"RegisterListener.exe"),"install","Waiting for administrator approval…",
+                    "The Bluetooth helper could not be installed. Check the Windows approval prompt.");
+            RunSetupStep(radio,"original","Checking the Bluetooth helper…",
+                "The adapter doesn’t match the installed helper. See the recovery guide before connecting.");
+            File.Delete(PreparationMarker);
         }
         bool Ready(){
             if(setupRunning)return false;
@@ -123,34 +147,36 @@ namespace OpenHearing {
             setupOffered=true;
             SetStatus("Setup required",false);
             if(!win.IsVisible || MessageBox.Show(win,
-                "Set up OpenASHA on this PC? Setup downloads the playback software and asks for administrator approval to install the radio helper. It won’t start playback.",
+                "Prepare this PC for playback?\n\nOpenASHA needs 64-bit Python 3.11 and internet access. Setup checks the speakers and adapter, downloads the playback software and asks for administrator approval to install the Bluetooth helper.\n\nYour Bluetooth connections will stay active during setup.",
                 "OpenASHA setup",MessageBoxButton.YesNo,MessageBoxImage.Information,MessageBoxResult.No)!=MessageBoxResult.Yes)
                 return false;
-            try{
-                var setup=new Process{StartInfo=new ProcessStartInfo(FilePath.Combine(root,"Set up hearing aids.cmd")){
-                    WorkingDirectory=root,UseShellExecute=true
-                },EnableRaisingEvents=true};
-                setup.Exited+=delegate{
-                    win.Dispatcher.BeginInvoke((Action)delegate{
-                        bool ok=setup.ExitCode==0 && !NeedsSetup();
-                        setup.Dispose();setupRunning=false;
-                        SetStatus(ok?"Ready":"Setup incomplete",false);
-                    });
-                };
-                setupRunning=true;
-                if(!setup.Start())throw new InvalidOperationException("Could not open setup.");
-                SetStatus("Setting up…",false);
-            }catch(Exception ex){setupRunning=false;SetStatus(ex.Message,false);}
+            setupRunning=true;connect.IsEnabled=choose.IsEnabled=false;
+            var worker=new System.ComponentModel.BackgroundWorker();
+            worker.DoWork+=delegate{PreparePlayback();};
+            worker.RunWorkerCompleted+=delegate(object sender,System.ComponentModel.RunWorkerCompletedEventArgs args){
+                worker.Dispose();
+                setupRunning=false;choose.IsEnabled=true;connect.IsEnabled=mixer!=null;
+                if(args.Error!=null){
+                    SetStatus("Setup incomplete",false,true);
+                    if(win.IsVisible)MessageBox.Show(win,args.Error.Message+"\n\nOpen Set up hearing aids from Start to retry.",
+                        "OpenASHA setup",MessageBoxButton.OK,MessageBoxImage.Warning);
+                    setupOffered=false;
+                    return;
+                }
+                LoadPairs();SetStatus(selected.Length>0?"Ready":"Ready to add hearing aids",false);
+            };
+            worker.RunWorkerAsync();
             return false;
         }
         void Settings(string page){Process.Start(new ProcessStartInfo("ms-settings:"+page){UseShellExecute=true});}
         void UpdateInput(){
             try{var input=Control<TextBlock>("Microphone");input.Text=Mixer.InputName();input.ToolTip=input.Text+" • Windows call input";}catch(COMException){}
         }
-        void SetStatus(string value,bool active){
+        void SetStatus(string value,bool active,bool problem=false){
+            linkReady=active;fault=problem;
             lastStatus=value;status.Text=value;status.ToolTip=value;
             Control<Ellipse>("Dot").Fill=active?Brush("Battery"):Brush("Sub");
-            tray.Text="OpenASHA · "+value.Substring(0,Math.Min(value.Length,49));
+            UpdateTray();
         }
         void SetLevel(int value){
             if(mixer!=null && mixer.Level!=value)mixer.Level=value;
@@ -158,6 +184,7 @@ namespace OpenHearing {
             Control<TextBlock>("Value").Text=value+"%";
             Control<Button>("Mute").Content=value==0?"\uE74F":value<35?"\uE993":value<70?"\uE994":"\uE995";
             Control<Button>("Mute").ToolTip=value==0?"Unmute hearing aids":"Mute hearing aids";
+            UpdateTray();
         }
         void Mute(){if(mixer==null)return;int n=mixer.Level;if(n>0)previous=n;SetLevel(n==0?previous:0);}
         void Meters(int left,int right){
@@ -172,6 +199,7 @@ namespace OpenHearing {
             var cells=Control<UniformGrid>(side+"Cells").Children;
             for(int i=0;i<10;i++)((Border)cells[i]).Background=valid&&i*10<n?(n<=20?Brushes.DarkOrange:Brush("Battery")):Brush("Line");
             if(!valid)Control<TextBlock>(side+"Signal").Text="";
+            UpdateTray();
         }
         static string PhoneLinkStatus(){
             // Only check the current desktop. A running process alone does not
@@ -235,7 +263,7 @@ namespace OpenHearing {
             child=new Process {StartInfo=info};
             child.OutputDataReceived+=Receive;child.ErrorDataReceived+=Receive;
             try{child.Start();child.BeginOutputReadLine();child.BeginErrorReadLine();}
-            catch(Exception e){child.Dispose();child=null;mixer.Muted=true;SetStatus(e.Message,false);return;}
+            catch(Exception e){child.Dispose();child=null;mixer.Muted=true;SetStatus(e.Message,false,true);return;}
             choose.IsEnabled=false;automatic.IsEnabled=false;connect.Content=running?"Stop":"Cancel";
             SetStatus("Starting…",false);
             if(running){last=mixer.Level;Send(last.ToString());}
@@ -264,7 +292,8 @@ namespace OpenHearing {
                 }
                 if(s.StartsWith("Both aids ready")||s.StartsWith("Streaming")||s.StartsWith("No Windows audio")){
                     phone.IsEnabled=true;
-                    SetStatus(s.StartsWith("Streaming")?"Streaming to hearing aids":"Connected · waiting for audio",true);return;
+                    SetStatus(s.StartsWith("Streaming to one")?"One aid · reconnecting the other":
+                        s.StartsWith("Streaming")?"Streaming to both aids":"Connected · waiting for audio",true);return;
                 }
                 if(s.StartsWith("Windows Bluetooth restored"))return;
                 SetStatus(s.Replace("...","…"),false);
@@ -291,11 +320,11 @@ namespace OpenHearing {
                     if(closing){win.Close();return;}
                     if(!ok && error=="Bluetooth busy (4319)" && PhoneLinkStatus()=="Running")
                         error="Bluetooth busy (4319) · Try closing Phone Link";
-                    SetStatus(ok?"Disconnected":error??"Check the listener log",false);
+                    SetStatus(ok?"Disconnected":error??"Check the listener log",false,!ok);
                     if(action=="enroll")FinishEnrollment(ok);
                     else {
                         LoadPairs();
-                        if(ok && action=="scan")Candidates();
+                        if(ok && action=="scan"){Show();Candidates();}
                     }
                     return;
                 }
@@ -313,8 +342,7 @@ namespace OpenHearing {
                 if(!running)return;
                 if(mixer.Muted){Stop();return;}
                 if(n!=last){Send(n.ToString());last=n;}
-                if(++ticks%10==0)tray.Text="OpenASHA · "+n+"% · "+(released?"Released":"Listening");
-            }catch(Exception ex){Stop();SetStatus(ex.Message,false);}
+            }catch(Exception ex){Stop();SetStatus(ex.Message,false,true);}
         }
         [STAThread] static int Main(string[] args){
             bool startInTray=Array.IndexOf(args,"--tray")>=0;
@@ -328,12 +356,15 @@ namespace OpenHearing {
                 try{
                     var app=new Application();
                     var ui=new Dashboard();
+                    if(Array.IndexOf(args,"--setup")>=0 && !ui.NeedsSetup()){
+                        ui.SetStatus("Setup complete",false);
+                    }
                      {
                         var wait=System.Threading.ThreadPool.RegisterWaitForSingleObject(activate,
                             delegate{ui.win.Dispatcher.BeginInvoke((Action)ui.Show);},null,-1,false);
                         if(startInTray) {
                             ui.startingHidden=true;ui.win.ShowInTaskbar=false;
-                            ui.win.ShowActivated=false;ui.win.WindowState=WindowState.Minimized;
+                            ui.win.ShowActivated=false;ui.win.Opacity=0;
                         }
                         try{app.Run(ui.win);}finally{wait.Unregister(null);}
                     }

@@ -1,8 +1,17 @@
 # Changelog
 
-## 0.1.0
+## 0.1.1
 
 First public Windows x64 preview.
+
+- Install, repair or remove OpenASHA through a native Windows Installer wizard.
+- Choose tray startup at sign-in and finish playback setup in the app.
+- Click the colour-coded tray icon to see battery readings and audio levels, adjust volume or release the aids to a phone.
+- Restore the window after hidden startup and minimize it repeatedly without leaving an extra taskbar window.
+
+## 0.1.0
+
+Initial local Windows x64 preview.
 
 - Stream Windows audio to a binaural ASHA set through a supported MediaTek Bluetooth controller.
 - Find a new set, enter a local name and save its protected pairing records.

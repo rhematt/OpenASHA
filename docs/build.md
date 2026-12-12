@@ -26,7 +26,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\build\release\OpenASHA-Windows-x64
 
 The archive carries the app, the native Windows tools and the Python sources it needs. It obtains its Python dependencies during setup from `tools/requirements-win-x64.txt`. Review the [third-party notices](../THIRD_PARTY_NOTICES.md) before changing dependency source, version or distribution.
 
-The release build invokes `tools\build-msi.py` after packaging the ZIP. The MSI uses Windows Installer for a per-user installation without custom actions. The app runs a separate, interactive setup for the privileged helper.
+The release build invokes `tools\build-msi.py` after packaging the ZIP. The MSI uses native Windows Installer dialogs for a per-user install. The optional launch action on the final page opens the installed dashboard in the user's session. The dashboard handles dependency setup and requests separate administrator approval for the radio helper.
 
 Open the package on a compatible PC and follow [installation and first use](setup.md). From the extracted package root, `.\build\live-audio.exe --probe` checks the loopback audio client. `.\build\speaker-level.exe --check` checks the default audio endpoint. `.\build\exclusive-radio.exe detect` reports whether the expected radio and driver packages can be identified without changing their state. The last command can print a device instance path. Redact it from public reports.
 

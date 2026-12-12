@@ -18,6 +18,8 @@ with warnings.catch_warnings():
     import msilib
     from msilib import schema
 
+from installer_ui import SEQUENCE, add_wizard
+
 
 PRODUCT = "OpenASHA"
 UPGRADE_CODE = uuid.UUID("56186bc4-d26e-49fd-8f55-6c0719ce830f")
@@ -34,7 +36,7 @@ INSTALLER_FILES = frozenset((
     "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md",
     "assets/Material-Symbols-LICENSE.txt", "assets/NOTICE.md", "assets/hearing-aid.svg",
     "docs/architecture.md", "docs/build.md", "docs/compatibility.md",
-    "docs/setup.md", "docs/troubleshooting.md",
+    "docs/setup.md", "docs/troubleshooting.md", "docs/quick-controls.png",
     "build/RegisterListener.exe", "build/MediaPriority.exe",
     "build/exclusive-radio.exe", "build/radio-service.exe",
     "build/speaker-level.exe", "build/mix-status.exe", "build/live-audio.exe",
@@ -45,8 +47,8 @@ INSTALLER_FILES = frozenset((
     "tools/media_priority.py",
 ))
 
-# Use only conventional Windows Installer actions. All writes are confined to
-# the installation folder, shortcut folders, and the user's installer registry.
+# The execute sequence uses only standard Windows Installer actions. All
+# package writes stay in the installation folder, shortcuts, and HKCU.
 INITIALIZE = (
     ("FindRelatedProducts", "NOT Installed", 25),
     ("AppSearch", None, 50),
@@ -140,7 +142,7 @@ def add_directories(db) -> dict[str, str]:
     return directories
 
 
-def registry_component(db, key: str, directory: str) -> str:
+def registry_component(db, key: str, directory: str, *, feature: str = "Application") -> str:
     marker = f"Registry_{key}"
     msilib.add_data(db, "Component", [
         (key, stable_id(key), directory, 4 | 256, None, marker),
@@ -148,7 +150,7 @@ def registry_component(db, key: str, directory: str) -> str:
     msilib.add_data(db, "Registry", [
         (marker, 1, REGISTRY_KEY, key, "#1", key),
     ])
-    msilib.add_data(db, "FeatureComponents", [("Application", key)])
+    msilib.add_data(db, "FeatureComponents", [(feature, key)])
     return key
 
 
@@ -187,14 +189,14 @@ def add_payload(db, paths: dict[str, Path], staging: Path, directories: dict[str
 
 def add_shortcuts(db) -> None:
     menu = registry_component(db, "MenuShortcuts", "OpenASHAMenu")
-    startup = registry_component(db, "StartupShortcut", "StartupFolder")
+    startup = registry_component(db, "StartupShortcut", "StartupFolder", feature="AtSignIn")
     icon = PRODUCT + ".ico"
     msilib.add_data(db, "Icon", [(icon, msilib.Binary(str(ROOT / "assets" / icon)))])
     links = (
         ("OpenApp", "OpenASHAMenu", PRODUCT, menu, "OpenASHA.exe",
          None, "Open the OpenASHA dashboard."),
-        ("SetUpAids", "OpenASHAMenu", "Setup|Set up hearing aids", menu, "Set up hearing aids.cmd",
-         None, "Prepare Python and register the Bluetooth helper."),
+        ("SetUpAids", "OpenASHAMenu", "Setup|Set up hearing aids", menu, "OpenASHA.exe",
+         "--setup", "Set up hearing aids in OpenASHA."),
         ("RestoreBluetooth", "OpenASHAMenu", "Restore|Restore Bluetooth", menu, "Restore Bluetooth.cmd",
          None, "Restore the original Windows Bluetooth driver."),
         ("OpenAtSignIn", "StartupFolder", PRODUCT, startup, "OpenASHA.exe",
@@ -224,13 +226,17 @@ def create_database(msi: Path, version: str, digest: str, paths: dict[str, Path]
         ("UpgradeCode", msi_guid(UPGRADE_CODE)),
         ("ARPPRODUCTICON", PRODUCT + ".ico"),
         ("ARPINSTALLLOCATION", "[AppDirectory]"),
-        ("ARPNOMODIFY", "1"),
         ("INSTALLLEVEL", "1"),
-        ("SecureCustomProperties", "OPENASHA_OLDER;OPENASHA_NEWER;OPENASHA_OS_BUILD"),
+        ("SecureCustomProperties", "OPENASHA_OLDER;OPENASHA_NEWER;OPENASHA_OS_BUILD;OPENASHA_START_AT_SIGN_IN"),
     ])
     msilib.add_data(db, "Feature", [
         ("Application", None, PRODUCT, "Install the application for this Windows user.",
          1, 1, "AppDirectory", 0),
+        ("AtSignIn", "Application", "Start at sign-in", "Launch in the notification area.",
+         0, 1, None, 0),
+    ])
+    msilib.add_data(db, "Condition", [
+        ("AtSignIn", 0, 'OPENASHA_START_AT_SIGN_IN <> "1" AND NOT Installed'),
     ])
     msilib.add_data(db, "Upgrade", [
         (msi_guid(UPGRADE_CODE), None, version, None, 0, None, "OPENASHA_OLDER"),
@@ -249,7 +255,7 @@ def create_database(msi: Path, version: str, digest: str, paths: dict[str, Path]
          "OpenASHA requires Windows 11 x64."),
         ("Installed OR NOT OPENASHA_NEWER", "A newer version of OpenASHA is already installed."),
     ])
-    msilib.add_data(db, "InstallUISequence", INITIALIZE + (("ExecuteAction", None, 1300),))
+    msilib.add_data(db, "InstallUISequence", INITIALIZE + SEQUENCE)
     msilib.add_data(db, "InstallExecuteSequence", EXECUTE)
     msilib.add_data(db, "AdminExecuteSequence", (
         ("CostInitialize", None, 800), ("FileCost", None, 900), ("CostFinalize", None, 1000),
@@ -260,6 +266,9 @@ def create_database(msi: Path, version: str, digest: str, paths: dict[str, Path]
     directories = add_directories(db)
     add_payload(db, paths, staging, directories)
     add_shortcuts(db)
+    add_wizard(db, staging=staging, icon=ROOT / "assets" / "OpenASHA.ico",
+               license_text=paths["LICENSE"].read_text(encoding="ascii"),
+               dashboard=id_for("OpenASHA.exe"))
     db.Commit()
     summary = None
     db = None
@@ -268,7 +277,7 @@ def create_database(msi: Path, version: str, digest: str, paths: dict[str, Path]
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, default=RELEASE / "OpenASHA-Windows-x64.zip")
-    parser.add_argument("--version", type=verify_version, default="0.1.0")
+    parser.add_argument("--version", type=verify_version, default="0.1.1")
     args = parser.parse_args()
     if sys.version_info[:2] != (3, 11) or not msilib.AMD64:
         parser.error("Use 64-bit CPython 3.11 on Windows to build the MSI.")

@@ -31,7 +31,7 @@ if errorlevel 1 goto failed
 if errorlevel 1 goto failed
 "%fx%\csc.exe" /nologo /optimize+ /target:winexe /platform:x64 /out:"%bundle%\build\MediaPriority.exe" /reference:"%sdk%" /reference:"%facades%\System.Runtime.dll" /reference:"%facades%\System.Runtime.InteropServices.WindowsRuntime.dll" /reference:"%facades%\System.Runtime.InteropServices.dll" /reference:"%fx%\System.Runtime.WindowsRuntime.dll" /reference:System.Security.dll tools\MediaPriority.cs
 if errorlevel 1 goto failed
-"%fx%\csc.exe" /nologo /optimize+ /target:winexe /platform:x64 /main:OpenHearing.Dashboard /win32icon:assets\OpenASHA.ico /resource:tools\Listener.xaml,Listener.xaml /reference:"%fx%\WPF\PresentationFramework.dll" /reference:"%fx%\WPF\PresentationCore.dll" /reference:"%fx%\WPF\WindowsBase.dll" /reference:"%fx%\System.Xaml.dll" /out:"%bundle%\OpenASHA.exe" tools\Listener.cs tools\Dashboard.cs tools\SavedSets.cs tools\SetDashboard.cs
+"%fx%\csc.exe" /nologo /optimize+ /target:winexe /platform:x64 /main:OpenHearing.Dashboard /win32icon:assets\OpenASHA.ico /resource:tools\Listener.xaml,Listener.xaml /resource:tools\Tray.xaml,Tray.xaml /reference:"%fx%\WPF\PresentationFramework.dll" /reference:"%fx%\WPF\PresentationCore.dll" /reference:"%fx%\WPF\WindowsBase.dll" /reference:"%fx%\System.Xaml.dll" /out:"%bundle%\OpenASHA.exe" tools\Listener.cs tools\Dashboard.cs tools\Tray.cs tools\SavedSets.cs tools\SetDashboard.cs
 if errorlevel 1 goto failed
 set "python_command=py.exe -3.11-64"
 %python_command% -B -V >nul 2>&1

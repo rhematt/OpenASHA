@@ -20,10 +20,10 @@ python -c "import struct, sys; print(sys.version.split()[0], struct.calcsize('P'
    Get-FileHash -Algorithm SHA256 -LiteralPath .\OpenASHA-Windows-x64.msi
    ```
 
-2. Run the MSI as your usual Windows user. It installs OpenASHA under `%LOCALAPPDATA%\Programs\OpenASHA` and adds Start menu and sign-in shortcuts. For the portable version, extract the entire ZIP to a short path you can write to, such as a folder directly under your Windows user folder. Open **OpenASHA.exe** from there.
-3. Set the built-in speakers as Windows' default output. Open **OpenASHA** from Start and choose to run the Bluetooth setup when offered. You can also use **Set up hearing aids** from the Start menu, or `Set up hearing aids.cmd` in the app folder.
-4. Enter **Y** to continue. Setup checks the Bluetooth device, prepares a Python environment using pinned, hash-checked packages and requests UAC approval to install the demand-start radio helper. It needs network access for the Python dependencies on first setup. The Windows account that runs the app must be able to approve the elevation for the helper.
-5. Return to OpenASHA to add your aids. Use the app to control the stream volume.
+2. If an earlier copy is running, pause your media and choose **Stop**, then **Exit** in the tray menu. Double-click the MSI. Follow the setup wizard to review the license, choose whether OpenASHA starts in the tray at sign-in, and select **Install**. The wizard installs to `%LOCALAPPDATA%\Programs\OpenASHA` for your Windows account.
+3. Choose **Finish** to open the app, or launch **OpenASHA** from Start. For the portable ZIP, extract the entire ZIP to a short path you can write to and open **OpenASHA.exe** there.
+4. Set the built-in speakers as your default Windows output. On first use, choose **Yes** when OpenASHA offers to prepare playback. The app checks your Bluetooth adapter and speakers, downloads hash-checked Python packages and asks Windows for administrator approval to register the Bluetooth helper. Use **Set up hearing aids** from Start if you need to retry. This step does not start audio or change your pairings.
+5. When setup finishes, select your saved set or add a pair. On an upgrade, your existing helper and saved hearing aids can be reused.
 
 This release uses the signed drivers already staged on the system. The installation does not require building, signing or installing a custom kernel driver. The release executables are unsigned Windows user-mode programs. If Windows or your organization blocks them, consult your administrator's software policy. For a setup error, check [compatibility and recovery](troubleshooting.md) before trying again.
 
@@ -41,22 +41,36 @@ To rename or remove a set, stop streaming and open **Hearing aids** from the set
 
 - **Connect** acquires the radio and connects to the selected set. **Wait for audio** delays radio acquisition until Windows applications produce sound. You may miss the beginning of playback.
 - **Release to phone** returns the Bluetooth radio to Windows so an aid can be used elsewhere. Pause the other device before **Resume on PC**.
-- Closing the dashboard hides it in the Windows notification area. Playback continues. Click the OpenASHA icon to reopen the dashboard, or open **OpenASHA** from Start.
-- **Stop** closes the stream, returns the Bluetooth radio and restores the speaker state. To quit the app completely, choose **Exit** from the tray icon menu. Pause media before **Stop** or **Exit**. Another output or a changed routing setting can play sound through speakers.
+- Closing the dashboard hides it in the Windows notification area. Playback continues. Open the full dashboard from Start or select the set name at the top of the quick controls.
+- **Stop** closes the stream, returns the Bluetooth radio and restores the speaker state. To quit the app completely, choose **Exit** from the quick controls. Pause media before **Stop** or **Exit**. Another output or a changed routing setting can play sound through speakers.
 - Use **Volume mixer** to check that your game or media player's Windows audio session is unmuted. Keep OpenASHA at a low level at the start of each session and raise volume gradually. The top of the slider passes the full input signal.
 - For calls and chat, select your usual Windows microphone. OpenASHA supplies hearing-aid playback over ASHA.
 
+### Notification area
+
+Click or right-click the hearing aid icon for quick controls. Select the set name or arrow to open the dashboard. Press **Escape** or click outside to dismiss the panel. If Windows hides the icon, look under the overflow arrow in the notification area.
+
+| Icon | Meaning |
+| --- | --- |
+| Grey hearing aid | Idle or waiting for Windows playback |
+| Green with a check | Connected and ready for audio |
+| Amber with a triangle | Connecting, restoring Bluetooth, reconnecting one side, or a battery at 20% or below |
+| Red with a cross | An error needs attention. Open the panel to see the message. |
+| Blue with a phone | OpenASHA released the hearing aids for use elsewhere |
+
+Hover over the icon for the current status. When available, the panel shows battery percentages and left and right audio levels. The volume slider and mute button adjust the same stream as the main dashboard. **Stop** returns the radio to Windows. **Exit** also closes the app.
+
 ### Optional iPhone media priority
 
-Open the OpenASHA tray menu and choose **iPhone media priority…** while the radio belongs to Windows. Select the already paired iPhone from the setup prompt. The feature uses Apple Media Service to ask that phone to pause before OpenASHA takes the radio. When the aids leave the PC, OpenASHA can ask a supported Windows player to pause. Use **Release to phone** and **Resume on PC** when an app cannot provide media controls. Calls do not trigger media priority. [Apple Media Service](https://developer.apple.com/library/archive/documentation/CoreBluetooth/Reference/AppleMediaService_Reference/).
+Open quick controls and choose **iPhone priority** while the radio belongs to Windows. Select the already paired iPhone from the setup prompt. The feature uses Apple Media Service to ask that phone to pause before OpenASHA takes the radio. When the aids leave the PC, OpenASHA can ask a supported Windows player to pause. Use **Release to phone** and **Resume on PC** when an app cannot provide media controls. Calls do not trigger media priority. [Apple Media Service](https://developer.apple.com/library/archive/documentation/CoreBluetooth/Reference/AppleMediaService_Reference/).
 
 ## Launch in Xbox mode
 
-The MSI adds a startup shortcut that runs OpenASHA in the notification area. For the portable ZIP, create a shortcut to `OpenASHA.exe` and append `--tray` after the quoted path in the shortcut's **Target** field. Open `shell:startup` from File Explorer and put the shortcut there.
+With the sign-in option enabled, the wizard adds a startup shortcut that runs OpenASHA in the notification area. For the portable ZIP, create a shortcut to `OpenASHA.exe` and append `--tray` after the quoted path in the shortcut's **Target** field. Open `shell:startup` from File Explorer and put the shortcut there.
 
 In **Settings → Apps → Startup**, set **OpenASHA** to **Start at log in** when that option is available. Xbox mode may otherwise defer the app until you open the Windows desktop.
 
-OpenASHA opens when you sign in. Use **Connect** to begin listening. For an already running session, leave OpenASHA open and switch into Xbox mode **without restarting**. The Windows desktop app is designed to stream while in the background. Audio from each game still depends on its routing and capture behavior. [Manage startup apps in Xbox mode](https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/10/windows-gaming-full-screen-experience).
+When enabled, OpenASHA starts in the tray at sign-in. Use **Connect** to begin listening. For an already running session, leave OpenASHA open and switch into Xbox mode **without restarting**. The Windows desktop app is designed to stream while in the background. Audio from each game still depends on its routing and capture behavior. [Manage startup apps in Xbox mode](https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/10/windows-gaming-full-screen-experience).
 
 ## Remove or update
 

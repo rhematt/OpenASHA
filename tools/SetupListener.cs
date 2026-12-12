@@ -145,7 +145,7 @@ static class SetupListener {
                 else {
                 string arg=mode+" "+user.User.Value+" "+digest;
                 using (var p=Process.Start(new ProcessStartInfo(
-                        typeof(SetupListener).Assembly.Location,arg) { Verb="runas",UseShellExecute=true })) {
+                        typeof(SetupListener).Assembly.Location,arg) { Verb="runas",UseShellExecute=true,WindowStyle=ProcessWindowStyle.Hidden })) {
                     p.WaitForExit();
                     return p.ExitCode;
                 }

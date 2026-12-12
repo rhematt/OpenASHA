@@ -45,6 +45,7 @@ DOCS = (
     "SECURITY.md",
     "CHANGELOG.md",
     "docs/setup.md",
+    "docs/quick-controls.png",
     "docs/troubleshooting.md",
     "docs/architecture.md",
     "docs/compatibility.md",
