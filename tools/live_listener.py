@@ -171,9 +171,10 @@ def show_meter(left, right):
 
 
 class Listener:
-    def __init__(self, profile="default", action="play"):
+    def __init__(self, profile="default", action="play", startup=False):
         self.profile = profile
         self.action = action
+        self.startup = startup and action in ("play", "auto")
         self.phone = threading.Event()
         self.idle = False
         self.level = 0
@@ -331,16 +332,34 @@ class Listener:
                 wait.cancel()
                 await asyncio.gather(wait, return_exceptions=True)
 
+    def preflight(self, setup):
+        # At sign-in the endpoints can appear after the dashboard. Retry only
+        # read-only probes, never a handoff or a radio switch.
+        deadline = time.monotonic() + (20 if self.startup else 0)
+        checks = [(HELPER, "original", "Bluetooth", "Check Settings → Restore Bluetooth before connecting.")]
+        if not setup:
+            checks.insert(0, (CAPTURE, "--probe", "audio", "Windows audio unavailable. Select Connect to retry."))
+        for program, option, label, message in checks:
+            while not self.done.is_set():
+                try:
+                    probe(program, option)
+                    break
+                except subprocess.CalledProcessError as exc:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError(message) from exc
+                    ui(f"Waiting for Windows {label}…")
+                    self.done.wait(1)
+            if self.done.is_set():
+                return False
+        return True
+
     def run(self):
         threading.Thread(target=self.commands, daemon=True).start()
         setup = self.action in ("scan", "enroll")
         if not setup:
             self.pair = selected_pair(self.profile)
-            probe(CAPTURE, "--probe")
-        try:
-            probe(HELPER, "original")
-        except subprocess.CalledProcessError as exc:
-            raise RuntimeError("Check Settings → Restore Bluetooth before connecting.") from exc
+        if not self.preflight(setup):
+            return
         with (nullcontext(None) if setup else hold_speakers()) as self.guard:
             if self.action == "auto":
                 with asyncio.Runner(loop_factory=AudioLoop) as runner:
@@ -409,8 +428,9 @@ if __name__ == "__main__":
             parser = argparse.ArgumentParser()
             parser.add_argument("--profile", default="default")
             parser.add_argument("--action", choices=("play","auto","scan","enroll"), default="play")
+            parser.add_argument("--startup", action="store_true")
             options = parser.parse_args()
-            Listener(options.profile, options.action).run()
+            Listener(options.profile, options.action, options.startup).run()
         except Exception as exc:
             traceback.print_exc()
             ui(f"ERROR {str(exc) or type(exc).__name__}")

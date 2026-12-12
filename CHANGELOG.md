@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- Choose **Connect on startup** for a saved pair in Settings. OpenASHA can now connect at sign-in in Xbox mode, with the dashboard visible or in the tray.
+- Keep **Wait for Windows audio** enabled to defer the Bluetooth switch until playback starts.
+- Allow Windows audio and Bluetooth time to become available at sign-in. Startup never starts a pairing scan.
+
 ## 0.1.2
 
 - Choose dashboard, tray or manual startup from the new Settings page. The installer now defaults to opening the dashboard at sign-in.

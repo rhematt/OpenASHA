@@ -19,7 +19,7 @@ namespace OpenHearing {
             choice=Path.Combine(this.root,"selected-set.txt");
         }
 
-        static bool ValidKey(string key) {
+        internal static bool ValidKey(string key) {
             return key=="default" || (key!=null && Regex.IsMatch(key,@"\A[0-9a-f]{8}\z"));
         }
 

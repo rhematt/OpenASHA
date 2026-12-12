@@ -277,7 +277,7 @@ def create_database(msi: Path, version: str, digest: str, paths: dict[str, Path]
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, default=RELEASE / "OpenASHA-Windows-x64.zip")
-    parser.add_argument("--version", type=verify_version, default="0.1.2")
+    parser.add_argument("--version", type=verify_version, default="0.1.3")
     args = parser.parse_args()
     if sys.version_info[:2] != (3, 11) or not msilib.AMD64:
         parser.error("Use 64-bit CPython 3.11 on Windows to build the MSI.")

@@ -162,7 +162,7 @@ def installation_pages(ui: Dialogs, license_text: str) -> None:
     ui.check(page, order, "SignIn", "&Open the OpenASHA dashboard at sign-in",
              "OPENASHA_START_AT_SIGN_IN", 84)
     ui.text(page, "StartupInfo", 122,
-            "OpenASHA waits for you to connect. You can change startup and window behaviour "
+            "You can choose whether to connect automatically and how the window opens "
             "in OpenASHA settings.", height=47)
     ui.text(page, "InstallFolder", 184, "Install folder", height=16, style="Lead")
     ui.text(page, "Folder", 204, "[AppDirectory]", height=31, style="Caption")

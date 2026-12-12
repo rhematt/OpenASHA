@@ -177,7 +177,7 @@
     <Border Style="{StaticResource panel}" Margin="0,8,0,0" Padding="12,9">
      <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="222"/></Grid.ColumnDefinitions>
-      <Grid.RowDefinitions><RowDefinition Height="41"/><RowDefinition Height="50"/><RowDefinition Height="40"/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="40"/><RowDefinition Height="44"/><RowDefinition Height="35"/><RowDefinition Height="35"/></Grid.RowDefinitions>
       <TextBlock VerticalAlignment="Center" Text="When minimized"/>
       <UniformGrid Grid.Column="1" Rows="1" Columns="2">
        <RadioButton Style="{StaticResource Option}" Name="MinimizeTask" GroupName="Minimize" Content="Task View" AutomationProperties.Name="Keep minimized window in Task View"/>
@@ -188,7 +188,8 @@
        <RadioButton Style="{StaticResource Option}" Name="CloseTray" GroupName="Close" Content="Tray" AutomationProperties.Name="Close to tray"/>
        <RadioButton Style="{StaticResource Option}" Name="CloseExit" GroupName="Close" Content="Exit" AutomationProperties.Name="Stop playback and exit when closed"/>
       </UniformGrid>
-      <CheckBox Grid.Row="2" Grid.ColumnSpan="2" Name="WaitSetting" Foreground="{DynamicResource Ink}" VerticalAlignment="Stretch" VerticalContentAlignment="Center" Content="Wait for audio after Connect" ToolTip="Keep Windows Bluetooth active until audio starts."/>
+      <CheckBox Grid.Row="2" Grid.ColumnSpan="2" Name="ConnectAtStartup" Foreground="{DynamicResource Ink}" VerticalAlignment="Stretch" VerticalContentAlignment="Center" Content="Connect on startup" ToolTip="Connect to this saved set when OpenASHA starts. Other Bluetooth devices pause during use."/>
+      <CheckBox Grid.Row="3" Grid.ColumnSpan="2" Name="WaitSetting" Foreground="{DynamicResource Ink}" VerticalAlignment="Stretch" VerticalContentAlignment="Center" Content="Wait for Windows audio" ToolTip="Keep Windows Bluetooth active until audio starts, including when connecting automatically."/>
      </Grid>
     </Border>
     <UniformGrid Margin="0,8,0,0" Rows="1" Columns="2" Height="42">

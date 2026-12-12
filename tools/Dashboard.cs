@@ -50,7 +50,7 @@ namespace OpenHearing {
                 for(int i=0;i<keys.Length;i++)win.Resources[keys[i]]=new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex[i]));
             }
         }
-        Dashboard() {
+        Dashboard(bool allowStartup=false) {
             using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("Listener.xaml")) win=(Window)XamlReader.Load(stream);
             Theme();
             var icon=System.Drawing.Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
@@ -76,12 +76,16 @@ namespace OpenHearing {
                 if(child!=null){e.Cancel=true;Stop();}
             };
             Application.Current.SessionEnding+=delegate{closing=true;if(child!=null)Stop();};
-            win.Closed+=delegate {timer.Stop();DisposeTray();if(mixer!=null)mixer.Dispose();icon.Dispose();};
+            win.Closed+=delegate {startupRetry.Stop();timer.Stop();DisposeTray();if(mixer!=null)mixer.Dispose();icon.Dispose();};
             win.Loaded+=delegate {
                 if(startingHidden){
                     win.Hide();win.Opacity=1;win.ShowActivated=true;startingHidden=false;
                 }
                 OpenMixer();
+                if(allowStartup){
+                    allowStartup=false;
+                    if(CanConnectAtStartup())BeginStartup();
+                }
                 if(win.IsVisible)OfferSetup();
             };
             slider.ValueChanged+=delegate { if(!changing && mixer!=null)SetLevel((int)slider.Value); };
@@ -253,15 +257,50 @@ namespace OpenHearing {
             text.AppendLine().AppendLine("The app pauses other Bluetooth devices. Pause media before Stop to prevent speaker playback.");
             MessageBox.Show(win,text.ToString(),"Device details");
         }
+        // Only a new, fully configured process may start a saved pair. Never
+        // use Toggle here: its other actions include scanning and stopping.
+        readonly DispatcherTimer startupRetry=new DispatcherTimer { Interval=TimeSpan.FromSeconds(1) };
+        bool CanConnectAtStartup(){
+            return !closing && !setupRunning && !restoringRadio && child==null && !InOptions && !EditingSets &&
+                   preferences!=null && !String.IsNullOrEmpty(selected) && preferences.StartupPair==selected &&
+                   profiles.ContainsKey(selected) && !NeedsSetup();
+        }
+        void BeginStartup(){
+            if(mixer!=null){ConnectSaved(true);return;}
+            var elapsed=Stopwatch.StartNew();
+            startupRetry.Tick+=delegate{
+                if(!CanConnectAtStartup()){CancelStartup();return;}
+                if(OpenMixer()){
+                    CancelStartup();
+                    ConnectSaved(true);
+                }else if(elapsed.Elapsed.TotalSeconds>=20){
+                    CancelStartup();
+                    SetStatus("Windows audio unavailable. Select Connect to retry.",false,true);
+                }else SetStatus("Waiting for Windows audio…",false);
+            };
+            startupRetry.Start();
+            connect.Content="Cancel";
+            SetStatus("Waiting for Windows audio…",false);
+        }
+        void CancelStartup(){
+            if(!startupRetry.IsEnabled)return;
+            startupRetry.Stop();
+            connect.Content="Connect";
+            SetStatus("Disconnected",false);
+        }
         void Toggle(){
+            if(startupRetry.IsEnabled){CancelStartup();return;}
             if(restoringRadio)return;
             if(InOptions)HideOptions();
             if(child!=null){Stop();return;}
             if(EditingSets || !OpenMixer())return;
             if(!Ready()){mixer.Muted=true;return;}
             if(!profiles.ContainsKey(selected)){PrepareScan();return;}
+            ConnectSaved(false);
+        }
+        void ConnectSaved(bool startup){
             SetLevel(Math.Min(30,mixer.Level));previous=30;mixer.Muted=false;
-            Start(automatic.IsChecked==true?"auto":"play",selected);
+            Start(automatic.IsChecked==true?"auto":"play",selected,startup);
         }
         void Send(string s){
             try{child.StandardInput.WriteLine(s);child.StandardInput.Flush();}catch(IOException){}catch(InvalidOperationException){}
@@ -272,12 +311,12 @@ namespace OpenHearing {
             if(released){released=false;Send("resume");phone.Content="Release to phone";SetStatus("Reconnecting…",false);}
             else {Send("phone"); SetStatus("Releasing both aids…",false);}
         }
-        void Start(string mode,string key) {
+        void Start(string mode,string key,bool startup=false) {
             if(child!=null)return;
             action=mode; running=mode=="play" || mode=="auto";saved=null;
             released=false;draining=false;error=null;last=-1;details.Clear();
             var info=new ProcessStartInfo(FilePath.Combine(root,@"build\exclusive\venv\Scripts\python.exe"),
-                    @"-u -B tools\live_listener.py --action "+action+" --profile "+key) {
+                    @"-u -B tools\live_listener.py --action "+action+" --profile "+key+(startup?" --startup":"")) {
                 WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,
                 RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
                 StandardOutputEncoding=System.Text.Encoding.UTF8
@@ -378,7 +417,7 @@ namespace OpenHearing {
                 }
                 try{
                     var app=new Application();
-                    var ui=new Dashboard();
+                    var ui=new Dashboard(Array.IndexOf(args,"--setup")<0);
                     if(Array.IndexOf(args,"--setup")>=0 && !ui.NeedsSetup()){
                         ui.SetStatus("Setup complete",false);
                     }

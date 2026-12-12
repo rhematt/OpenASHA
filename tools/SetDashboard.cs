@@ -95,6 +95,7 @@ namespace OpenHearing {
         }
 
         void ShowSets() {
+            CancelStartup();
             if(child!=null)return;
             LoadPairs();
             Page("Hearing aids",profiles.Count==0?"Add a pair to get started.":"Choose a set to use for playback.",
@@ -145,6 +146,8 @@ namespace OpenHearing {
             string name=profiles[key];
             Page("Remove this set?","OpenASHA will forget this set on this PC. To use it again, you’ll need to pair it again.",
                  "Remove set",delegate{
+                     if(preferences!=null && preferences.StartupPair==key)
+                         preferences.Save(preferences.MinimizeToTray,preferences.ExitOnClose,preferences.WaitForAudio,"");
                      sets.Remove(key);
                      if(key==selected){selected=null;details.Clear();}
                      ShowSets();SetStatus("Set removed",false);

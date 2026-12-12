@@ -73,7 +73,14 @@ Select the gear on the dashboard or in the tray panel. Changes save immediately 
 | At sign-in | **Dashboard** opens a window, **Tray only** starts hidden, and **Off** removes this installation’s sign-in shortcut. You can always open OpenASHA from Start. |
 | When minimized | **Task View** keeps the window in the app switcher. **Tray** hides it until you reopen it. |
 | When closed | **Tray** keeps playback running. **Exit** stops playback and restores Bluetooth before quitting. Pause media first. |
-| Wait for audio after Connect | Delays taking the radio until a Windows app produces audio. This is the same setting as **Wait for audio** on the dashboard. |
+| Connect on startup | Starts a connection when OpenASHA launches with the selected set. Off by default. Requires a saved left and right aid and completed setup. |
+| Wait for Windows audio | Delays taking the radio until a Windows app produces audio. Applies to both manual and automatic connections. This is also **Wait for audio** on the dashboard. |
+
+Enable **Connect on startup** while the set you want is selected. This choice applies to one set at a time. If a different set is selected, or either aid’s saved pairing is missing, OpenASHA stays idle. Removing the chosen set clears the preference.
+
+**Other Bluetooth devices on this radio disconnect when OpenASHA takes control.** Automatic connection uses the same volume, speaker mute and iPhone priority behaviour as **Connect**. It can pause phone playback. With **Wait for Windows audio** enabled the speaker mute still starts immediately. Even a system sound may trigger the switch.
+
+**Stop** ends the session. Opening the dashboard again leaves it stopped. To skip automatic connection on a fresh launch, open **Set up hearing aids** from Start, then turn off **Connect on startup** in Settings.
 
 Use **iPhone priority** to manage media handoff. If Bluetooth stays unavailable after stopping, choose **Restore Bluetooth**. Windows asks for approval before the app restores the original driver. The app will not attempt this while streaming.
 
@@ -83,9 +90,10 @@ Window and playback preferences live in `build\exclusive\preferences.ini`. Start
 
 1. In OpenASHA settings, choose **Dashboard** under **At sign-in** and **Task View** under **When minimized**.
 2. Select **Windows startup**. On handhelds with an Xbox startup menu, set **OpenASHA** to **Start at log in**. Windows can defer other startup choices until you switch to the desktop. Check this once after installing or re-enabling startup.
-3. At your next Xbox mode sign-in, swipe up from the bottom to open Task View. Choose OpenASHA and select **Connect**. Switch back to your game without closing the window.
+3. For hands-free startup, select your hearing aids and enable **Connect on startup**. Leave **Wait for Windows audio** off to connect immediately. You can switch back to your game without closing the dashboard.
+4. At your next Xbox mode sign-in, OpenASHA will try to connect once Windows audio and Bluetooth are ready. Swipe up for Task View if you want to check the status, stop or retry. If you prefer to connect manually, leave **Connect on startup** off and select **Connect** from the dashboard.
 
-Starting the app leaves the Bluetooth radio with Windows until you choose to connect. Each game's sound still depends on its routing and capture support. [Microsoft’s guide to Xbox mode and startup](https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/10/windows-gaming-full-screen-experience).
+Each game's sound still depends on its routing and capture support. [Microsoft’s guide to Xbox mode and startup](https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/10/windows-gaming-full-screen-experience).
 
 ## Remove or update
 

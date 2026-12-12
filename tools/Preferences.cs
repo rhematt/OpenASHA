@@ -63,6 +63,7 @@ namespace OpenHearing {
     sealed class Preferences {
         readonly string path;
         internal bool MinimizeToTray, ExitOnClose, WaitForAudio;
+        internal string StartupPair="";
         internal Preferences(string folder){
             path=Path.Combine(folder,"preferences.ini");
             Read();
@@ -72,16 +73,21 @@ namespace OpenHearing {
             MinimizeToTray=Array.IndexOf(settings,"minimize=tray")>=0;
             ExitOnClose=Array.IndexOf(settings,"close=exit")>=0;
             WaitForAudio=Array.IndexOf(settings,"wait=yes")>=0;
+            var entry=Array.Find(settings,s=>s.StartsWith("connect=",StringComparison.Ordinal));
+            StartupPair=entry!=null && SavedSets.ValidKey(entry.Substring(8))?entry.Substring(8):"";
         }
-        internal void Save(bool tray,bool exit,bool wait){
+        internal void Save(bool tray,bool exit,bool wait,string startupPair=null){
+            startupPair=startupPair??StartupPair;
+            if(startupPair!="" && !SavedSets.ValidKey(startupPair))throw new ArgumentException("Invalid set.");
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
             try{
                 File.WriteAllLines(temp,new[]{tray?"minimize=tray":"minimize=taskview",
-                    exit?"close=exit":"close=tray",wait?"wait=yes":"wait=no"});
+                    exit?"close=exit":"close=tray",wait?"wait=yes":"wait=no","connect="+startupPair});
                 if(File.Exists(path))File.Replace(temp,path,null);
                 else File.Move(temp,path);
                 MinimizeToTray=tray;ExitOnClose=exit;WaitForAudio=wait;
+                StartupPair=startupPair;
             }finally{if(File.Exists(temp))File.Delete(temp);}
         }
     }
@@ -116,6 +122,10 @@ namespace OpenHearing {
             foreach(string key in new[]{"MinimizeTask","MinimizeTray","CloseTray","CloseExit"})
                 Control<RadioButton>(key).Click+=delegate{SaveOptions(Control<CheckBox>("WaitSetting").IsChecked==true);};
             Control<CheckBox>("WaitSetting").Click+=delegate{SaveOptions(Control<CheckBox>("WaitSetting").IsChecked==true);};
+            var startup=Control<CheckBox>("ConnectAtStartup");
+            startup.Click+=delegate{
+                SaveOptions(automatic.IsChecked==true,startup.IsChecked==true?selected:"");
+            };
             automatic.Click+=delegate{SaveOptions(automatic.IsChecked==true);};
             Control<Button>("PhoneSettings").Click+=delegate{PhoneSettings();};
             Control<Button>("RadioRecovery").Click+=delegate{RecoverBluetooth();};
@@ -152,13 +162,16 @@ namespace OpenHearing {
             Control<RadioButton>(p!=null && p.MinimizeToTray?"MinimizeTray":"MinimizeTask").IsChecked=true;
             Control<RadioButton>(p!=null && p.ExitOnClose?"CloseExit":"CloseTray").IsChecked=true;
             Control<CheckBox>("WaitSetting").IsChecked=automatic.IsChecked=p!=null && p.WaitForAudio;
+            var startup=Control<CheckBox>("ConnectAtStartup");
+            startup.IsEnabled=!String.IsNullOrEmpty(selected) && profiles.ContainsKey(selected);
+            startup.IsChecked=startup.IsEnabled && p!=null && p.StartupPair==selected;
         }
-        void SaveOptions(bool wait){
+        void SaveOptions(bool wait,string startupPair=null){
             try{
                 if(preferences==null)preferences=new Preferences(Path.Combine(root,"build","exclusive"));
                 preferences.Save(Control<RadioButton>("MinimizeTray").IsChecked==true,
-                                 Control<RadioButton>("CloseExit").IsChecked==true,wait);
-                Note("Settings saved.");
+                                 Control<RadioButton>("CloseExit").IsChecked==true,wait,startupPair);
+                Note(!String.IsNullOrEmpty(startupPair)?"Next launch will connect to this set. Other Bluetooth devices will pause.":"Settings saved.");
             }catch(Exception){
                 if(InOptions)Note("Settings could not be saved.",true);
                 else SetStatus("Settings could not be saved",false,true);
@@ -167,6 +180,7 @@ namespace OpenHearing {
         }
         void OpenOptions(){
             if(EditingSets || closing)return;
+            CancelStartup();
             Control<Grid>("Player").Visibility=Visibility.Collapsed;
             Control<Grid>("OptionsPage").Visibility=Visibility.Visible;
             Control<ScrollViewer>("OptionsScroll").ScrollToTop();

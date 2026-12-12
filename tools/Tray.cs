@@ -213,7 +213,7 @@ namespace OpenHearing {
             transfer.Background=Brush(resume?"Accent":"Card");
             transfer.Foreground=Brush(resume?"OnAccent":"Ink");
             actionButton.IsEnabled=connect.IsEnabled && !setupRunning && !stopping;
-            actionButton.Content=stopping?"Stopping…":active?connect.Content:setupRunning?"Setting up…":
+            actionButton.Content=stopping?"Stopping…":active || startupRetry.IsEnabled?connect.Content:setupRunning?"Setting up…":
                 EditingSets?"Manage hearing aids":NeedsSetup()?"Set up OpenASHA":selected.Length==0?"Add hearing aids":"Connect";
             Quick<Button>("Priority").Visibility=!setupRunning && !restoringRadio && (!active || released)?Visibility.Visible:Visibility.Collapsed;
             Quick<Button>("Options").IsEnabled=!EditingSets && (!active || running);
