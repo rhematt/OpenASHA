@@ -30,6 +30,22 @@ Turn off startup in the preview, stop playback and exit before uninstalling. A u
 
 ## Release checks
 
+The Windows build check reads CurrentBuildNumber through a 64-bit RegLocator entry. [AppSearch requires the Signature table](https://learn.microsoft.com/en-us/windows/win32/msi/appsearch-action) even when a registry search returns a raw value. The table must exist and contain no file signature for WinBuild. Older packages without this table can fail with error 2228 and an overall 1603 result.
+
+From the repository root, validate the search and costing actions without running the install sequence.
+
+~~~powershell
+$installer = New-Object -ComObject WindowsInstaller.Installer
+$path = (Resolve-Path .\build\native\OpenASHA-Native-x64.msi).Path
+$session = $installer.OpenPackage($path, 1)
+foreach ($action in 'AppSearch','LaunchConditions','CostInitialize','FileCost','CostFinalize') {
+    if ($session.DoAction($action) -ne 1) { throw "Failed action $action" }
+}
+if ([int]$session.Property('OA_BUILD') -lt 22000) { throw 'Missing Windows 11 build number' }
+~~~
+
+This does not exercise file installation. The [validation record](../VALIDATION.md) describes the separate passive installation check.
+
 The generator checks the input files and version resources. Update both executable resources and the installer version together. Assign a new ProductCode on a version change while retaining the preview UpgradeCode. Every package receives a new PackageCode. Do not distribute divergent builds under the same version.
 
 Inspect the generated database, check that the embedded cabinet matches the staged binaries and notices, and exercise interactive installation, repair and removal on an isolated test machine before treating a build as a tested installer. Successful package creation alone does not exercise those flows.

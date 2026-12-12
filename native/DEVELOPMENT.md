@@ -35,15 +35,15 @@ Keep the package staging directory clean. Copy the five package files to a diffe
 
 ## Interaction conventions
 
-Keep the order of Playback, Hearing aids and Settings constant. Use one primary action for the current step. Display state in words and colour. A missing battery is unknown and should never read 0%. Maintain a minimum 40-unit target for primary buttons. Retain keyboard access to the same controls as touch. Keep destructive actions separate from selection and ask for confirmation with the chosen name. Only explicit user actions can start enrollment, delete protected records, enable phone control or install a service.
+Keep Ctrl+1, Ctrl+2 and Ctrl+3 mapped to Playback, Hearing aids and Settings. The menu bar is the primary navigation surface. Use one primary action for the current step. Display state in words and colour. Keep [menu resources](app/app.rc), [command identifiers](app/commands.h), Rust actions and the [Explorer integration](app/desktop.h) in sync. A missing battery is unknown and should never read 0%. Maintain a minimum 40-unit target for primary buttons. Retain keyboard access to the same controls as touch. Keep destructive actions separate from selection and ask for confirmation with the chosen name. Only explicit user actions can start enrollment, delete protected records, enable phone control or install a service.
 
 ## Verification
 
 1. Use a new output folder without a profile. Confirm neither launch nor Add hearing aids touches Bluetooth. Check empty and incomplete profiles, single-instance activation and setup launch. Repeated window activation must not trigger playback.
 2. Verify dark, light and high contrast using an appropriate test account. Inspect display scaling, Tab order, Back, Escape, text entry, tray activation and gamepad actions. Exercise sign-in options in a disposable account.
-3. Run **Setup and recovery → Run checks**. Stop there unless a hardware test is authorized. Keep a wired or built-in control available and pause private audio.
-4. With authorization, use a saved set and connect. Inspect each side’s battery and RSSI. After starting low-level media, check **Device details**. Compare sent frames, frames carrying audio, credit misses, input and output sample peaks, timing and discontinuities. Values describe the latest link in this app session. Submission to the USB controller cannot prove acoustic output. Get separate confirmation from the listener.
+3. Run **Help → Setup and recovery → Run checks**. Stop there unless a hardware test is authorized. Keep a wired or built-in control available and pause private audio.
+4. With authorization, use a saved set and connect. Inspect each side’s battery and RSSI. After starting low-level media, check **View → Device details**. Compare sent frames, frames carrying audio, credit misses, input and output sample peaks, timing and discontinuities. Values describe the latest link in this app session. Submission to the USB controller cannot prove acoustic output. Get separate confirmation from the listener.
 5. Pause the media and wait for ASHA Stop after eight seconds of silence. Resume and check both channels. Use Stop and confirm the original driver and previous speaker mute state. Test reconnection, phone arbitration, long playback and interrupted-session recovery separately.
-6. Inspect the MSI database, embedded cabinet and ZIP allowlist. Compare checksums with the staged files. Test installation, maintenance and removal on a separate Windows machine before promoting a preview.
+6. Run the [MSI preflight](installer/README.md#release-checks). Inspect the MSI database, embedded cabinet and ZIP allowlist. Compare checksums with the staged files. Test installation, maintenance and removal on a separate Windows machine before promoting a preview.
 
 Report unexpected behaviour without keys, pairing files, device identifiers, private media or raw Bluetooth traces. Follow the project [security policy](../SECURITY.md).

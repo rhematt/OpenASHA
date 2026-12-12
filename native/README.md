@@ -1,4 +1,4 @@
-# OpenASHA Native 0.2.1 preview
+# OpenASHA Native 0.2.2 preview
 
 Route Windows application audio to a pair of ASHA hearing aids. The native preview uses Rust and C. The MSI and portable ZIP contain two executables and three text files. They need no Python installation, .NET desktop application or separately installed codec.
 
@@ -13,10 +13,10 @@ Route Windows application audio to a pair of ASHA hearing aids. The native previ
 
 ## Install and connect
 
-1. Verify the download against its SHA-256 checksum. Run the per-user MSI wizard or extract the ZIP into its own writable folder. These preview binaries are unsigned. Do not overwrite the previous OpenASHA installation.
+1. Use the 0.2.2 MSI or ZIP. The 0.2.1 MSI can fail during AppSearch. Verify the download against its SHA-256 checksum. Run the per-user MSI wizard or extract the ZIP into its own writable folder. These preview binaries are unsigned. Do not overwrite the previous OpenASHA installation.
 2. Stop the previous listener. Open **OpenASHA Native**. Choose **Help → Setup and recovery → Run checks**. The check leaves Bluetooth and speaker volume alone. If no compatible helper exists, use **Set up helper** and review the Windows administrator prompt.
-3. Under **View → Hearing aids**, use **Copy saved pairs** to copy protected records from the earlier per-user installation. The originals stay in place. The two apps share the physical radio and service. Run only one listening session at a time.
-4. For a new set, put both aids into pairing mode in a trusted environment and choose **Add hearing aids → Find hearing aids**. Review the matched pair, choose a name and select **Pair and save**. Discovery is separate from pairing. New enrollment requires LE Secure Connections Just Works. If only the left record was saved, scan again to finish the pair.
+3. Under **View → Hearing aids**, use **Copy saved pairs** to copy protected records from the earlier per-user installation. The originals stay in place. Set startup and phone priority again in Native. Disable automatic launch in the old app. Verify the new copy before removing the old app through Installed apps. Keep the shared radio service. Run only one listening session at a time.
+4. For a new set, put both aids into pairing mode in a trusted environment and choose **File → Add hearing aids → Find hearing aids**. Review the matched pair, choose a name and select **Pair and save**. Discovery is separate from pairing. New enrollment requires LE Secure Connections Just Works. If only the left record was saved, scan again to finish the pair.
 5. On the dashboard, choose **Connect**. The initial volume is capped at 30%. Start familiar audio quietly and raise the slider gradually. Volume changes affect streaming only. Each battery reading belongs to the indicated ear. A dash means the reading is unavailable.
 6. Pause the source and choose **Stop** to release the radio. Wait for **Disconnected**. If Bluetooth does not return, use the recovery steps below.
 
@@ -49,7 +49,7 @@ Use Tab, Shift+Tab and Space to navigate. Escape goes back. With an XInput contr
 
 ## Startup in Xbox mode
 
-Choose **Dashboard** under **Settings → At sign-in**, then use **Settings → Windows startup apps** to select **Start at log in** where available. Keep **Minimize to tray** off so you can swipe up to find the window. **Tray only** starts hidden and **Off** disables this preview's sign-in shortcut. If Windows does not accept the tray icon at launch, the dashboard stays available while OpenASHA retries.
+Choose **Dashboard** under **Settings → Open settings → At sign-in**, then use **Settings → Windows startup apps** to select **Start at log in** where available. Keep **Minimize to tray** off so you can swipe up to find the window. **Tray only** starts hidden and **Off** disables this preview's sign-in shortcut. If Windows does not accept the tray icon at launch, the dashboard stays available while OpenASHA retries.
 
 Only enable sign-in and **Connect on startup** in one edition. The automatic connection is tied to the chosen saved set. **Wait for Windows audio** delays taking the Bluetooth radio until Windows produces sound. Speaker mute starts while waiting. System alerts may trigger the connection. Stop keeps the app disconnected until you connect manually or start a fresh process. Launch with `--setup` to skip automatic connection and open recovery.
 
@@ -68,10 +68,10 @@ Pair the phone in Windows first. With OpenASHA stopped, start media on the phone
 
 Pairing keys and the approved phone identity use current-user Windows DPAPI. Names and preferences are local metadata. The preview keeps its profiles under `build\exclusive` beside its executable. Keep these files private. The app does not store captured audio or send telemetry.
 
-On the reference Windows 11 handheld the native app imported an existing encrypted pair, connected both aids and displayed two battery readings. The listener confirmed a four-second Windows melody in both ears at 30%. Stop restored Windows Bluetooth. This trial used the existing service. It did not cover a fresh broker installation, new over-the-air enrollment, long playback, phone switching, an Xbox-mode sign-in or installation and repair through the new MSI wizard.
+On the reference Windows 11 handheld the native app imported an existing encrypted pair, connected both aids and displayed two battery readings. The listener confirmed a four-second Windows melody in both ears at 30%. Stop restored Windows Bluetooth. This trial used the existing service. This audio trial did not test a fresh broker installation, new enrollment, long playback, phone switching or Xbox mode startup. See the [validation record](https://github.com/rhematt/OpenASHA/blob/main/native/VALIDATION.md) for the results by version.
 
-Under **Device details**, Sent counts frames submitted to the radio, With audio counts frames with nonzero samples, and Missed counts unavailable channel credits. These counters include all Windows sounds in the session. The input and per-ear peaks are PCM sample magnitudes. They do not measure acoustic loudness.
+Under **View → Device details**, Sent counts frames submitted to the radio, With audio counts frames with nonzero samples, and Missed counts unavailable channel credits. These counters include all Windows sounds in the session. The input and per-ear peaks are PCM sample magnitudes. They do not measure acoustic loudness.
 
 ## Source and licensing
 
-See the [native source](https://github.com/rhematt/OpenASHA/tree/native/rust-c/native) for build instructions, validation results and component documents. The app is MIT licensed. The binary package includes third-party licenses and notices in THIRD_PARTY.txt.
+See the [native source](https://github.com/rhematt/OpenASHA/tree/main/native) for build instructions, validation results and component documents. The app is MIT licensed. The binary package includes third-party licenses and notices in THIRD_PARTY.txt.

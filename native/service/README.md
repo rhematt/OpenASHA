@@ -34,9 +34,9 @@ Setup supports exactly one running USB\VID_0489&PID_E0F5&MI_00 function. It chec
 
 The broker refuses other hardware and unexpected driver nodes. The per-device interface registration is added only if absent or already equal to the OpenASHA registration. Restoration removes only the matching value. Missing heartbeats trigger restoration in the broker. An interrupted broker, failed PnP operation or power loss may still require manual recovery.
 
-Stop both editions and wait for Windows Bluetooth before maintenance. If Windows Bluetooth remains unavailable, select **Restore Bluetooth** under **Setup and recovery**. Recovery asks Windows for approval and refuses to interfere with a running broker. If Windows reports that a restart is required, the helper leaves that decision to the user.
+Stop both editions and wait for Windows Bluetooth before maintenance. If Windows Bluetooth remains unavailable, select **Restore Bluetooth** under **Help → Setup and recovery**. Recovery asks Windows for approval and refuses to interfere with a running broker. If Windows reports that a restart is required, the helper leaves that decision to the user.
 
-The per-user MSI preserves the machine-wide service. `oa_radio_remove()` removes only an idle native installation with the expected service path and verified original Bluetooth driver. An earlier installation lacks the native ownership marker and must be managed with its own removal tool. The two editions share this helper. Remove it only if neither edition needs it.
+The per-user MSI preserves the machine-wide service. `oa_radio_remove()` removes only an idle native installation with the expected service path and verified original Bluetooth driver. An earlier installation lacks the native ownership marker and must be managed with its own removal tool. If you have already removed 0.1.x, its original maintenance utility is in the [archived 0.1.3 package](https://github.com/rhematt/OpenASHA/releases/tag/v0.1.3). The two editions share this helper. Remove it only if neither edition needs it.
 
 ## Validation boundary
 

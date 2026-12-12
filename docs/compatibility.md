@@ -1,17 +1,19 @@
-# Compatibility
+# Compatibility and limits
 
-| Component | Preview scope |
+| Component | Current scope |
 | --- | --- |
-| Windows | Windows 11 x64 in the signed-in desktop session. Physical playback was verified on Windows 11 Home 26H2. |
-| Bluetooth controller | One supported MediaTek MT7922 Bluetooth USB function with hardware ID `USB\VID_0489&PID_E0F5&MI_00`. Setup also checks the original OEM package and Microsoft's inbox WinUSB package. |
-| Hearing aids | A left/right set implementing binaural ASHA, encrypted links and G.722 stereo playback. Oticon Real 1 is the physically verified model. |
-| Playback source | Capturable Windows application audio. Use the built-in Windows speakers as the default endpoint. OpenASHA manages speaker mute during a session. |
-| Microphone | The existing Windows microphone remains available to apps. ASHA has no audio return path from the hearing aids. |
-| Other Bluetooth accessories | Devices on the selected radio pause while OpenASHA controls it. They can reconnect after Windows reclaims the radio. |
-| Other hearing-aid transports | MFi and Bluetooth LE Audio are separate protocols. An aid must support ASHA for this app to stream audio to it. |
+| Windows | Windows 11 x64. The preview targets the MSVC x64 ABI. ARM64 has no tested package. |
+| Radio | One MediaTek MT7922 USB function matching `USB\VID_0489&PID_E0F5&MI_00`. Both the original OEM driver and inbox WinUSB candidate must be available. Matching the marketing name alone is insufficient. |
+| Hearing aids | A binaural ASHA pair supporting encrypted LE connections, 20 ms timing and 16 kHz G.722. Saved Oticon Real 1 pairings were used for the listening trial. Other models remain unverified. |
+| Audio | Application audio permitted by Windows process loopback. The default multimedia output must be built-in speakers. Protected or exclusively routed streams may not be captured. |
+| Other Bluetooth devices | Devices using the same radio disconnect for the duration of the lease. Use built-in controls, wired devices or a mouse with its own receiver. |
+| Phone | Optional Apple Media Service playback control for a selected paired iPhone. Pause requires Windows Bluetooth availability. This is separate from MFi audio, call handling and automatic Apple device handoff. |
+| Xbox | Windows 11 Xbox mode only. There is no retail Xbox console package. |
 
-Open **Device Manager → Bluetooth**. Select the USB Bluetooth adapter and choose **Properties → Details → Hardware Ids**. If the expected ID is absent or setup reports no unique compatible adapter, stop there. An MT7922 model name alone does not establish that the USB function and its installed driver are supported. If you want to request another adapter, report its hardware ID and OEM driver version without posting the full device instance path.
+## Check your computer
 
-Confirm ASHA support in your hearing-aid manual or manufacturer compatibility information. Bluetooth pairing in Windows only shows that Windows recognizes a device. The set also needs two valid ASHA sides, an audio channel and the timing and framing needed for stereo streaming. [Android ASHA specification](https://source.android.com/docs/core/connect/bluetooth/asha) · [Oticon Real product information](https://www.oticon.com/products/hearing-aids/family/real).
+In Device Manager, find the Bluetooth adapter, open **Properties → Details → Hardware Ids** and compare the USB function ID with the table. Do not change the driver. In OpenASHA choose **Help → Setup and recovery → Run checks**. Stop if a check reports unsupported hardware or ambiguous adapters.
 
-Core streaming and reconnection have been verified through the original desktop build on the supported hardware. Public archives can be built and inspected offline. A new combination of PC, controller driver, hearing-aid firmware or application audio routing still needs a local check. Gameplay in Xbox mode has not been independently verified for this release.
+ASHA carries audio from the PC to the hearing aids. Use the microphone selected in Windows for voice chat. Bluetooth LE Audio, MFi and ASHA are separate capabilities. A Bluetooth pairing or a visible battery service alone does not prove compatibility.
+
+See the [validation record](../native/VALIDATION.md) for physical evidence and outstanding tests. [Troubleshooting](troubleshooting.md) covers recovery without deleting a pairing.

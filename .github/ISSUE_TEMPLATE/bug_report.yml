@@ -10,7 +10,7 @@ body:
     id: version
     attributes:
       label: OpenASHA version and installation method
-      placeholder: v0.1.1, Windows x64 MSI
+      placeholder: v0.2.2-preview.1, Windows x64 MSI
     validations:
       required: true
   - type: textarea
@@ -22,7 +22,7 @@ body:
     id: reproduction
     attributes:
       label: What happened?
-      description: Include the steps, what you expected, and any redacted error message.
+      description: Include the steps, expected result and redacted error. For MSI failures, give the first failed action and code. For Xbox mode, include the app and Windows startup choices.
     validations:
       required: true
   - type: dropdown

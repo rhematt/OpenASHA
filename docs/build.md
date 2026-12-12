@@ -1,35 +1,23 @@
-# Build OpenASHA
+# Build OpenASHA from source
 
-Build from a clean source checkout on Windows x64. The build creates the dashboard, helper executables and Windows release archive without configuring Bluetooth.
+Use the [native development guide](../native/DEVELOPMENT.md) for the toolchain, build outputs and verification checklist. Use a Windows 11 x64 machine, Git, Rust with the MSVC x64 target, Visual Studio C++ build tools, Windows SDK 10.0.28000.0 and PowerShell 7 on PATH.
 
-## Toolchain
+~~~powershell
+git clone https://github.com/rhematt/OpenASHA.git
+Set-Location OpenASHA
+git switch --detach v0.2.2-preview.1
+.\native\build.cmd
+if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+Get-ChildItem .\build\native\OpenASHA-Native-x64.*
+~~~
 
-- Visual Studio or Visual Studio Build Tools with **Desktop development with C++**, the x64 MSVC toolset and Windows SDK access. [Microsoft C++ command-line build tools](https://learn.microsoft.com/en-us/cpp/build/building-on-the-command-line).
-- Windows SDK **10.0.28000.0**. The build uses its native headers, libraries and WinRT metadata. [Windows SDK](https://learn.microsoft.com/en-us/windows/apps/windows-sdk/).
-- .NET Framework **4.8.1 Developer Pack** for the WPF dashboard and WinRT reference facades. [Developer Pack](https://dotnet.microsoft.com/en-us/download/dotnet-framework/net481).
-- 64-bit Python **3.11**, available through the Windows Python launcher or `python.exe` on `PATH`. The build uses Python's standard library to create the ZIP. The packaged setup uses the same interpreter with pip. [Python on Windows](https://docs.python.org/3/using/windows.html).
+Omit the detached checkout when working on the current development branch. The command builds the native application, service executable, per-user MSI, portable ZIP and SHA-256 files. It does not install drivers, connect to hearing aids or start audio. The first build needs access to Cargo dependencies.
 
-## Build and package
+## Inspect a build
 
-From the repository root in PowerShell, build the portable ZIP and MSI.
+1. Confirm the MSI and ZIP checksums match their sidecars. Inspect the ZIP for exactly `OpenASHA.exe`, `OpenASHA.Radio.exe`, `README.txt`, `LICENSE.txt` and `THIRD_PARTY.txt`.
+2. Copy the five files out of `build\native\package` to a new writable folder. Keep user profiles out of the source tree and packaging directory.
+3. Start the copy with `--setup`. Use **Run checks** without starting playback. An absent service is expected on a clean build machine.
+4. Follow the [installer checks](../native/installer/README.md#release-checks) and [hardware validation limits](../native/VALIDATION.md) before distributing an installer. A locally rebuilt MSI can have a different package code and archive timestamps.
 
-```powershell
-.\tools\build-release.cmd
-```
-
-The build writes `OpenASHA-Windows-x64.zip`, `OpenASHA-Windows-x64.msi` and a `.sha256` checksum for each under `build\release`. Keep the ZIP's folder structure together when opening or distributing the portable build. Verify the SHA-256 after copying or downloading either package.
-
-```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\build\release\OpenASHA-Windows-x64.zip
-Get-FileHash -Algorithm SHA256 -LiteralPath .\build\release\OpenASHA-Windows-x64.msi
-```
-
-The archive carries the app, the native Windows tools and the Python sources it needs. It obtains its Python dependencies during setup from `tools/requirements-win-x64.txt`. Review the [third-party notices](../THIRD_PARTY_NOTICES.md) before changing dependency source, version or distribution.
-
-The release build invokes `tools\build-msi.py` after packaging the ZIP. The MSI uses native Windows Installer dialogs for a per-user install. The optional launch action on the final page opens the installed dashboard in the user's session. The dashboard handles dependency setup and requests separate administrator approval for the radio helper.
-
-Open the package on a compatible PC and follow [installation and first use](setup.md). From the extracted package root, `.\build\live-audio.exe --probe` checks the loopback audio client. `.\build\speaker-level.exe --check` checks the default audio endpoint. `.\build\exclusive-radio.exe detect` reports whether the expected radio and driver packages can be identified without changing their state. The last command can print a device instance path. Redact it from public reports.
-
-## Preparing a release
-
-Build from the commit you plan to tag. Check the packages for the executable, helper, setup and recovery scripts, pinned dependency lockfile and licenses. Smoke-test both install paths before pairing any aids. Report the OS version, controller and aid models for hardware checks. Include both packages and their SHA-256 files with the tag. Keep user data, old logs, protected bonds and diagnostic programs out of published artifacts.
+The old Python, .NET and C++ build scripts belong to the [0.1.3 source tree](https://github.com/rhematt/OpenASHA/tree/v0.1.3). They are unnecessary for current builds.

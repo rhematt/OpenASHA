@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.2.2 preview 1](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.2-preview.1) · 12 December 2026
+
+- Fixed an MSI failure during AppSearch. Windows Installer now finds the table required for the Windows build check. The package generator verifies that the lookup columns are queryable before publishing an MSI.
+- Made Rust and C the primary implementation. Removed the old runtime, build scripts and obsolete screenshot from the current source. The [0.1.3 tag](https://github.com/rhematt/OpenASHA/tree/v0.1.3) retains that implementation.
+- Updated the [migration and Xbox mode instructions](docs/setup.md). Confirmed a per-user MSI installation, migration of an existing profile and the saved Windows **Start at log in** choice on a handheld. A fresh sign-in and live playback on this build still need testing.
+
+## [0.2.1 preview 1](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.1-preview.1) · 12 December 2026
+
+- Introduced the Windows menu bar, keyboard commands, resizable dashboard, theme-aware menus, tray controls and taskbar actions.
+- The original MSI can fail with error 2228 during AppSearch. Use the newer installer.
+
+## [0.2.0 preview 1](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.0-preview.1) · 12 December 2026
+
+- Introduced the Rust and C application, audio engine, Bluetooth LE host and service with a dedicated per-user installation.
+- Confirmed a short melody in both ears with a previously paired set. See [hardware validation](native/VALIDATION.md).
+
+## Legacy editions
+
+The following entries describe the retired Python and C# application. Its [final release](https://github.com/rhematt/OpenASHA/releases/tag/v0.1.3) is retained for rollback.
+
 ## 0.1.3
 
 - Choose **Connect on startup** for a saved pair in Settings. OpenASHA can now connect at sign-in in Xbox mode, with the dashboard visible or in the tray.

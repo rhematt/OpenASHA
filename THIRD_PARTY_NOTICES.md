@@ -1,24 +1,15 @@
 # Third-party notices
 
-OpenASHA source code is available under the [MIT License](LICENSE). Third-party components retain their original licenses.
+OpenASHA's original source is [MIT licensed](LICENSE). Retain the following third-party notices when redistributing the application.
 
-## Included artwork
-
-The OpenASHA application icon incorporates Google's Material Symbols Rounded hearing-aid symbol under the Apache License 2.0. The [artwork notice](assets/NOTICE.md) identifies the original source and describes the changes. A copy of the [Apache License 2.0](assets/Material-Symbols-LICENSE.txt) accompanies the icon.
-
-## Runtime dependencies
-
-The OpenASHA release archive contains the application, its helper programs, and its supporting files. [CPython](https://www.python.org/) and the Python wheels are installed separately. The version and hash for each wheel appear in the [Windows x64 dependency lock](tools/requirements-win-x64.txt). The installed wheels carry their own license and attribution files.
-
-| Project | Purpose | License |
+| Component | Source and attribution | Distribution |
 | --- | --- | --- |
-| [CPython](https://www.python.org/) | Python interpreter | [Python Software Foundation License 2 and bundled licenses](https://docs.python.org/3.11/license.html) |
-| [Bumble](https://github.com/google/bumble) | Bluetooth host stack | [Apache-2.0](https://github.com/google/bumble/blob/main/LICENSE) |
-| [PyAV](https://github.com/PyAV-Org/PyAV) | Python bindings for audio conversion and encoding | [BSD-3-Clause](https://github.com/PyAV-Org/PyAV/blob/main/LICENSE.txt) |
-| [FFmpeg](https://ffmpeg.org/) | Libraries used by PyAV for audio processing and G.722 | [LGPL-2.1-or-later with optional GPL components](https://ffmpeg.org/legal.html). The license of a given build depends on its enabled components. |
-| [libusb-package](https://github.com/pyocd/libusb-package) | Distributes libusb for Python | [Apache-2.0 for the Python package](https://github.com/pyocd/libusb-package/blob/main/LICENSE) |
-| [python-libusb1](https://github.com/vpelletier/python-libusb1) and [libusb](https://github.com/libusb/libusb) | USB transport | [LGPL-2.1-or-later](https://github.com/libusb/libusb/blob/master/COPYING) |
+| Hearing-aid icon | Google Material Symbols Rounded, Apache License 2.0. [Source, revision and rendering changes](assets/NOTICE.md). | [Apache licence](assets/Material-Symbols-LICENSE.txt) and icon notice |
+| G.722 encoder | [Sippy libg722 at a2688d2](https://github.com/sippy/libg722/tree/a2688d2123d36f2d4392a1a92e1a8132a3eaceda). Original notices, authors and terms are preserved. See the [audio guide](native/audio/README.md) for local changes. | [Vendored licence](native/audio/vendor/libg722/LICENSE) |
+| Rust dependencies | The [application lockfile](native/app/Cargo.lock) records the resolved versions and registry checksums. The audio and transport crates have separate lockfiles for independent builds. | Each packaged dependency's licence text and crate version appear in `THIRD_PARTY.txt`. |
 
-Python wheels may contain native libraries with separate licenses. Consult the corresponding upstream release and those libraries' license files before redistributing an installed environment.
+The [packaging script](native/package.ps1) reads the locked Windows x64 dependency graph from Cargo metadata. It includes the icon, codec and selected dependency licences in the MSI and ZIP. Review terms and update the packaging allowlist before adding a dependency with different licensing requirements.
 
-Windows supplies WinUSB and the system audio APIs. OpenASHA uses the installed Windows components and the radio manufacturer's locally staged driver. Their terms apply separately.
+Windows runtime interfaces and system fonts are supplied by the operating system. The native release uses the installed adapter drivers. It does not redistribute MediaTek firmware, the Windows SDK or an external virtual audio driver.
+
+For dependencies of the former Python and C# application, see the [0.1.3 notices](https://github.com/rhematt/OpenASHA/blob/v0.1.3/THIRD_PARTY_NOTICES.md).

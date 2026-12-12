@@ -3,6 +3,11 @@
 /dist/
 /native/**/target/
 *.dpapi
+*.lnk
+**/preferences.ini
+**/default-name.txt
+**/selected-set.txt
+**/build/exclusive/
 **/pairs/
 *binding.txt
 *.log

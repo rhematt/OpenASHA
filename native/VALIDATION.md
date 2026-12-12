@@ -1,5 +1,13 @@
 # Native preview validation
 
+## Installation and migration in 0.2.2
+
+On 12 December 2026, the 0.2.1 MSI failed with return code 1603 and error 2228 during AppSearch. The package omitted the Signature table. Version 0.2.2 adds the empty table required for a registry-only search. In a Windows Installer session, AppSearch found Windows build 26300. LaunchConditions, CostInitialize, FileCost and CostFinalize all completed successfully.
+
+The per-user 0.2.2 MSI installed in passive mode. All five installed files matched the release staging folder. Windows Installer successfully removed the old 0.1.1 registration, which had contained updated 0.1.3 app files. The original radio service was retained. The earlier Python environment was removed after verifying both protected hearing-aid records, the saved name, phone record and preferences. This migration used a local procedure. The public **Copy saved pairs** command does not transfer startup or phone permissions.
+
+The installed dashboard showed the saved pair at 30%. The app saved **Dashboard** and **Connect on startup**. Windows initially deferred startup until desktop entry. After selecting **Start at log in**, the choice persisted when Windows Settings was closed and reopened. There was no reboot, sign-out, new pairing, radio switch or audio playback during this installation check.
+
 ## Physical trial on 12 December 2026
 
 One Windows 11 x64 handheld, a built-in MediaTek MT7922 USB Bluetooth function and a binaural set of Oticon Real 1 hearing aids were used. The earlier service was already installed. The app ran from an isolated folder. Startup, phone control preferences and the original protected records were left unchanged.
@@ -38,4 +46,4 @@ Still to check on a desktop session are direct clicks inside Explorer's hidden i
 
 ## Still to verify
 
-Fresh service installation and recovery after a crash, MSI installation, repair and removal, enrollment of a new set, hardware volume buttons, automatic phone handoff, extended gaming sessions, sleep and resume, one-ear recovery over the air, and sign-in directly into Xbox mode all need separate physical trials. The preview still uses the radio exclusively.
+Fresh service installation and crash recovery, the full interactive MSI wizard, native repair and uninstall, enrollment of a new set, hardware volume buttons, automatic phone handoff, extended gaming sessions, sleep and resume, one-ear recovery over the air and sign-in directly into Xbox mode all need separate physical trials. The preview still uses the radio exclusively.

@@ -1,34 +1,25 @@
-# Architecture
+# How OpenASHA plays Windows audio
 
-OpenASHA implements an ASHA source on Windows. The desktop application assigns names to local saved sets and starts the stream worker. The worker reads the Windows audio mix and exchanges Bluetooth traffic with the aids. A small service binds the radio to the appropriate installed Windows driver.
+The current release is a Rust and C application for Windows 11 x64. It uses a Windows service for the driver transition and a user-mode Bluetooth host for streaming. It does not install a custom kernel driver or create a Windows sound endpoint.
 
-## Components
+## One listening session
 
-| Component | Role |
-| --- | --- |
-| WPF dashboard | Presents saved sets, pairing, Connect and Stop. Displays and adjusts stream level and shows supported battery readings. |
-| Native C++ audio helpers | Capture stereo application audio through WASAPI process loopback, check the speaker endpoint and manage its mute state during a session. |
-| Python worker | Maintains the per-user profile and Bluetooth state, discovers the aids and streams audio using Google Bumble. PyAV provides resampling and G.722 coding. |
-| Windows radio service | Owns the driver transition for the supported USB function and its watchdog. Starts on demand and restores the original driver when the worker releases it or the heartbeat stops. |
+1. **Start and select.** The [app](../native/app/src/main.rs) loads the selected local pair and settings. A second launch activates the first window. Only a saved set selected for automatic connection starts listening at launch. The `--setup` argument suppresses that start on a fresh launch.
+2. **Capture.** The [audio component](../native/audio/README.md) uses Windows process loopback, excluding the app's own process tree. It checks the speaker route and guards speaker mute. A separate process helps restore the previous mute state after an unexpected exit. Start and stop on a quiet source.
+3. **Acquire the adapter.** The [broker](../native/service/README.md) checks the supported USB function and saved OEM binding. For a lease it switches that function to WinUSB. Windows cannot use the same radio concurrently. A separate heartbeat lets the broker detect a lost client.
+4. **Open both links.** The [transport](../native/transport/README.md) communicates directly with the controller, reconnects the two encrypted links and validates ASHA properties and side. It opens a separate LE L2CAP credit-based audio channel using each aid's reported port. Reading a GATT characteristic does not establish either audio channel.
+5. **Stream.** The [worker](../native/app/src/worker.rs) coordinates the two ears. Each 20 ms block produces 320 samples per ear at 16 kHz. Each packet contains a shared sequence number and 160 G.722 bytes for that ear. The two channels have independent credits. Device details report frame submissions and capture statistics. Listener confirmation is needed to establish audible playback.
+6. **Release.** A stream can stop during silence while the listener remains connected. The dashboard's **Stop** ends the session, closes the transport and requests restoration of the OEM driver. The guard restores the previous speaker state. Wait for Windows Bluetooth to return.
 
-OpenASHA uses application loopback to capture the Windows mix and suppresses audible duplication by muting the default built-in speakers during an active session. The app keeps capture, encoding and Bluetooth payloads in memory. The driver service has no audio path or access to the saved keys. [Microsoft application loopback sample](https://learn.microsoft.com/en-us/samples/microsoft/windows-classic-samples/applicationloopbackaudio-sample/).
+## Phone and startup
 
-## ASHA stream
+The optional [phone integration](../native/app/src/phone.rs) uses Apple Media Service to request Pause before acquiring the radio. It can observe supported Windows media sessions for a return request. It does not implement the MFi audio protocol or guarantee call priority. Connection setup and driver changes take time.
 
-1. Discover the expected left and right devices and establish encrypted LE links. During enrollment, use the ASHA service advertisement to group candidates. Verify the full set identifier and side on each link before saving.
-2. Read the ASHA properties and each aid's audio PSM. Open an LE L2CAP credit-based channel to each aid and validate G.722 support, link timing, packet limits and credits.
-3. Convert the Windows mix to 16 kHz. Encode the left and right channels separately. At the verified 20 ms interval, each side gets a sequence byte followed by 160 bytes of G.722 per frame.
-4. Honor ASHA flow control and ask both aids to acknowledge Start before streaming. Keep the capture queue short to bound latency. After sustained silence, send Stop and keep a connected set ready to resume audio.
-5. Close both streams and return control of the radio to the Windows Bluetooth driver. ASHA is a playback transport. [Android ASHA specification](https://source.android.com/docs/core/connect/bluetooth/asha).
+The per-user Startup shortcut controls launch. The app's preference selects which saved pair may connect. Windows controls whether activation happens in Xbox mode or is deferred until desktop entry. See [startup](setup.md#xbox-mode-startup).
 
-One audio link can recover independently. During recovery the surviving side can play a mono mix while the worker tries the saved identity of the other side. Validate real hardware reports separately from simulated behavior. Battery readings are separate from audio transport and depend on the available characteristics.
+## System boundaries
 
-## Radio ownership and recovery
-
-The documented Windows Bluetooth APIs used here do not provide the ASHA LE credit-based channel path this app needs. OpenASHA temporarily binds one verified USB Bluetooth function to Microsoft's inbox WinUSB driver and then runs a user-mode Bluetooth host. Other Windows Bluetooth devices using that controller must wait for the original binding to return. The installer chooses the target based on its supported hardware ID and preserves a reference to the existing OEM driver for restoration.
-
-The `OpenASHA.Radio` service changes the binding through Windows device-install APIs. Installation requires explicit UAC approval. It records the verified device instance and OEM INF under `Program Files\OpenASHA Radio`. The worker talks to the helper using fixed Windows service controls. A missing heartbeat for 15 seconds triggers restoration. A manual [restore procedure](troubleshooting.md#bluetooth-did-not-return-after-stop) covers failures outside that normal lifecycle. [Microsoft WinUSB documentation](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/winusb-installation) · [Google Bumble](https://github.com/google/bumble) · [PyAV](https://pyav.org/docs/stable/).
-
-## Data on disk
-
-Set metadata, protected bond records and listener logs live in `build\exclusive` in the running app folder. User-entered names are local metadata. OpenASHA uses the full verified ASHA identity and per-ear keys to reconnect and does not use the display name as a device identifier. Pairing records use the current-user Windows Data Protection API. Removing a set deletes its records from this profile store. Shared driver package files and Windows pairing records are separate. [CryptProtectData](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata).
+- The signed Windows driver stack is restored between leases. No stack-sharing path is shipped.
+- The service owns the radio transition. The UI owns the profile and protected keys. The app does not send captured audio, pairing secrets or media names to the service.
+- The [MSI](../native/installer/README.md) installs files and a shortcut. Service installation is separate. See the [security policy](../SECURITY.md) before reporting an issue.
+- The Windows and hardware checks in the [validation record](../native/VALIDATION.md) describe what has been exercised. They do not establish compatibility with arbitrary radios or hearing aids.

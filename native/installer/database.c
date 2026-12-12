@@ -109,6 +109,9 @@ static void metadata(void) {
     row(UPGRADE "\t" VERSION "\t\t\t258\t\tOA_NEWER");
     table("AppSearch");
     row("OA_BUILD\tWinBuild");
+    // AppSearch always queries Signature. Leave it empty because WinBuild
+    // is a raw registry value rather than a file signature.
+    table("Signature");
     table("RegLocator");
     row("WinBuild\t2\tSOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\tCurrentBuildNumber\t18");
     table("LaunchCondition");
@@ -249,6 +252,13 @@ int main(int argc, char **argv) {
     sequences();
     wizard();
     payload(false);
+    // Catch missing search columns before a package can reach a user.
+    MSIHANDLE view = 0;
+    checked(MsiDatabaseOpenViewW(db,
+        L"SELECT FileName, MinVersion, MaxVersion, MinSize, MaxSize, MinDate, MaxDate, Languages "
+        L"FROM Signature WHERE Signature = 'WinBuild'", &view));
+    checked(MsiViewExecute(view, 0));
+    MsiCloseHandle(view);
     checked(MsiDatabaseCommit(db));
     MsiCloseHandle(db);
     return 0;

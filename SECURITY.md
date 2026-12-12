@@ -1,17 +1,19 @@
 # Security policy
 
-## Supported release
+The latest native preview receives security fixes. Older previews, including the Python and C# editions, remain available for migration and rollback.
 
-Report vulnerabilities against the latest preview release. Include the affected release or commit and the Windows version.
+## Reporting a vulnerability
 
-## Report a vulnerability privately
+Use [private vulnerability reporting](https://github.com/rhematt/OpenASHA/security/advisories/new) on GitHub. Include the release or commit, Windows build, impact and the smallest safe reproduction you can provide. Keep sensitive details out of public issues, discussions and pull requests.
 
-Open the repository's [private vulnerability reporting form](https://github.com/rhematt/OpenASHA/security/advisories/new) under **Security → Advisories → Report a vulnerability**. Include the impact, reproduction steps and any steps that reduce the exposure. Keep exploit details and sensitive artifacts out of public issues and pull requests. See the [GitHub reporting guide](https://docs.github.com/en/code-security/security-advisories/working-with-repository-security-advisories/reporting-a-security-vulnerability-privately).
+Do not send pairing keys, phone identity records, private audio, device addresses, full Bluetooth traces, account names or unredacted logs. Replace identifiers with short labels such as left and right.
 
-## Local security model
+## Trust boundaries
 
-The dashboard and listener run with the interactive Windows user's permissions. One-time setup registers a demand-start service that switches the supported Bluetooth device between its installed OEM driver and Windows' inbox WinUSB driver. The service runs as LocalSystem and keeps its executable and verified adapter binding under Program Files. Its fixed control operations are available to the account that registered it and Windows administrators. Read more in the [architecture guide](docs/architecture.md).
+- The desktop app runs as the signed-in user. The per-user MSI places the app in a user-writable directory. The unsigned preview's SHA-256 sidecars can detect a mismatch with the release. They do not authenticate the publisher.
+- The [radio service](native/service/README.md) runs with elevated privileges. Setup, removal and recovery require explicit actions. Verify the source of a package before allowing installation of the service. Keep the original radio driver available.
+- The service accepts a limited set of operations for the supported adapter. It does not need access to hearing-aid records, media files or captured PCM. Preserve those boundaries in changes to the broker.
+- Pairing secrets and the approved phone identity use Windows DPAPI for the current user. Other processes running as that user may be able to read them. Pair names, preferences and diagnostics can still identify a person.
+- The private profile is under `build\exclusive` beside the app. Exclude that directory from public archives and source control. Uninstalling the MSI can leave the profile in place.
 
-The listener protects pairing records using Windows Data Protection API in the current user scope. These records can reconnect OpenASHA to the aids. Keep `.dpapi` files, addresses, device instance paths and unredacted session logs private. Audio is processed in memory and the app does not write it to a recording file. [Windows Data Protection API](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata).
-
-Report suspected unauthorized radio switching, cross-account access, restoration failures that can leave a device unavailable, invalid input to the helper, insecure packaging or exposure of pairing information.
+Only pair in a trusted environment. Use a non-Bluetooth input device for recovery. Pause private audio before stopping because playback can return to the speakers. Follow [recovery instructions](docs/troubleshooting.md) without weakening Windows security settings.

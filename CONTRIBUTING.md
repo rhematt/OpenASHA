@@ -1,19 +1,25 @@
-# Contributing
+# Contributing to OpenASHA
+
+OpenASHA currently targets Windows 11 x64, one verified USB Bluetooth function and stereo ASHA playback. Start with the [architecture](docs/architecture.md), [compatibility limits](docs/compatibility.md) and [validation record](native/VALIDATION.md).
 
 ## Report a problem
 
-Search existing issues on [GitHub](https://github.com/rhematt/OpenASHA/issues) first. For a new issue, include the OpenASHA version, Windows version and architecture, Bluetooth controller model and hardware ID, hearing-aid model and steps to reproduce. Describe the expected result, what happened and whether Windows Bluetooth returned after **Stop**. Say whether the result came from a physical device or a simulation.
+Search [existing issues](https://github.com/rhematt/OpenASHA/issues). Include the exact release and packaging format, Windows build, radio and hearing-aid models, what you did and what happened after Stop. State whether Windows Bluetooth and the original speaker mute state returned. For an installer failure, include the first relevant action and error code.
 
-Review log excerpts before posting. Remove full Bluetooth addresses, aid names, device instance paths, Windows user paths and other personal details. Keep all `.dpapi` files private. Use [private vulnerability reporting](SECURITY.md) for security defects.
+Keep pairing files, names, addresses, private audio, raw captures and unredacted logs out of public reports. Report security issues [privately](SECURITY.md).
 
-## Propose a change
+## Make a change
 
-1. Open an issue for changes to supported hardware, audio routing, pairing, driver switching or the privileged service. Include the hardware and Windows versions you can verify.
-2. Build from a clean checkout using the [build guide](docs/build.md).
-3. Keep the change focused. Document the user-visible behavior and include verification steps and results in the pull request.
-4. Check failure paths and restoration after any change to Bluetooth ownership. Check both aids and the left/right channel mapping after a playback change.
-5. Send a pull request against `main`. Leave test programs, local traces, pairing records and build artifacts out of commits. Include short reproduction steps or a link to a separate repro in the pull request when useful.
+1. Branch from `main`. Keep the change focused and explain the user-visible problem.
+2. Follow the [build guide](docs/build.md). Keep Rust dependencies locked. Update [licence notices](THIRD_PARTY_NOTICES.md) and package generation for dependency changes.
+3. Use Rust formatting and follow the surrounding C style. Keep Windows UI work on the UI thread. Keep radio operations and audio deadlines off that thread. Do not block the service heartbeat during scanning, connection or silence.
+4. Run the [relevant checks](native/DEVELOPMENT.md#verification). Describe the environment, exact commands, results and anything untested. A successful software simulation or frame counter cannot establish that a listener heard both channels.
+5. Update affected documentation and the [changelog](CHANGELOG.md). Submit a pull request with a short summary, validation evidence and a rollback plan for installer or radio changes.
 
-The project uses native Windows APIs in its C++ helpers, WPF for the dashboard and Python for Bluetooth and stream processing. Use each file's existing conventions. Keep privilege confined to radio binding changes and follow the fixed operation set in the [architecture](docs/architecture.md).
+Use an empty profile for development. Do not include generated packages, local test harnesses, machine-specific paths or personal records in a pull request. Do not claim hardware compatibility solely from a matching chip family. Keep the existing adapter allowlist narrow until the original driver can be restored safely on the proposed hardware.
 
-By contributing, you agree to license your changes under the project's [MIT License](LICENSE). Keep attribution and identify the source and license of any third-party material.
+## Hardware testing
+
+Get the listener's agreement before a radio interruption, pairing or playback. Use built-in controls or a wired input device. Begin at low volume. Pause media before stopping. Verify per-ear sound, speaker restoration, radio restoration and reconnection separately. For UI changes, check keyboard and touchscreen operation, controller access, display scaling, system contrast and screen-reader names.
+
+By contributing, you agree to license your original contributions under the [MIT licence](LICENSE). Keep attribution for third-party code and assets.
