@@ -1,0 +1,35 @@
+name: Bug report
+description: Report a problem with setup, playback, or restoring Bluetooth.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For suspected security issues, [report privately](https://github.com/rhematt/OpenASHA/security/advisories/new).
+        Keep device addresses, personal names, pairing files, and raw logs out of public reports.
+  - type: input
+    id: version
+    attributes:
+      label: OpenASHA version and installation method
+      placeholder: v0.1.0, Windows x64 MSI
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: Windows build, Bluetooth adapter model, and hearing aid model
+      description: Omit serial numbers and Bluetooth addresses.
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: What happened?
+      description: Include the steps, what you expected, and any redacted error message.
+    validations:
+      required: true
+  - type: dropdown
+    id: restored
+    attributes:
+      label: Did Windows Bluetooth return after you stopped?
+      options:
+        - "Yes"
+        - "No"
+        - "Unsure or not applicable"

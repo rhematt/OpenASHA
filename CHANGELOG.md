@@ -1,0 +1,15 @@
+# Changelog
+
+## 0.1.0
+
+First public Windows x64 preview.
+
+- Stream Windows audio to a binaural ASHA set through a supported MediaTek Bluetooth controller.
+- Find a new set, enter a local name and save its protected pairing records.
+- Choose, rename or remove saved sets from the **Hearing aids** screen.
+- Install with a per-user MSI or extract a portable ZIP. Run in the notification area at sign-in and close the dashboard without interrupting playback.
+- Adjust volume and mute. See battery levels when the aids report supported battery data.
+- Temporarily release the radio to Windows and resume playback when the aids are available.
+- Install or remove the demand-start radio helper with explicit administrator approval.
+
+The preview uses one Bluetooth radio at a time for OpenASHA streaming. It restores the installed Bluetooth driver when the session ends. See [compatibility](docs/compatibility.md) and [installation and recovery](docs/setup.md).
