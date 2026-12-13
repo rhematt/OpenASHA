@@ -1,43 +1,85 @@
 # <img src="assets/OpenASHA.ico" width="32" height="32" alt=""> OpenASHA
 
-Stream Windows 11 audio directly to a pair of ASHA hearing aids. OpenASHA captures application sound and sends a separate channel to each ear over Bluetooth Low Energy. The PC needs no phone connection or audio cable.
+## Paired in Bluetooth. Missing from Sound.
 
-[Check compatibility](docs/compatibility.md) · [Install or upgrade](docs/setup.md) · [Troubleshooting](docs/troubleshooting.md) · [Build from source](docs/build.md)
+On your phone, a video plays straight into your hearing aids. On your PC, the same video plays out loud to everyone in the room. Windows lists both hearing aids under Bluetooth. Open the list of sound outputs and neither is there.
 
-> [!IMPORTANT]
-> **Check the radio before installing.** The preview supports Windows 11 x64 and one MediaTek MT7922 Bluetooth function, `USB\VID_0489&PID_E0F5&MI_00`. Check **Device Manager → Bluetooth → Properties → Details → Hardware Ids**. Listening, scanning and pairing disconnect other Bluetooth devices on that radio. Keep a touchscreen, built-in controls or a wired input device available.
+**Why should you have to replace a perfectly good pair of hearing aids just to hear your computer?**
 
-The [listening trials](native/VALIDATION.md) used Oticon Real 1 hearing aids. Other models are unverified. Leave the built-in speakers selected in Windows Sound. OpenASHA mutes them while listening and restores their previous mute state when you stop. It adds no playback endpoint or microphone. For voice chat, select a separate microphone.
+OpenASHA streams Windows 11 audio straight to compatible hearing aids over the PC’s built-in Bluetooth radio. We’ve heard it work in both ears on a Windows handheld with Oticon Real 1 aids, without a phone or extra transmitter.
 
-## Download the unstable Windows preview
+The biggest limitation today is that **other Bluetooth devices on the same radio disconnect while you listen**.
 
-**Testing requested.** This unsigned prerelease needs real-world testing with hearing aids. Keep the [previous preview](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.3-preview.1) available for rollback. The dashboard requires [Microsoft Edge WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
+[Check compatibility](docs/compatibility.md) · [Try the preview](#try-the-preview) · [Help us share the radio](docs/windows-audio.md#what-would-count-as-a-fix)
 
-**[v0.2.7-preview.1](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.7-preview.1)** · [Setup for this release](https://github.com/rhematt/OpenASHA/blob/v0.2.7-preview.1/docs/setup.md) · [Controls for this release](https://github.com/rhematt/OpenASHA/blob/v0.2.7-preview.1/native/README.md)
+## Why phones got there first
+
+[Made for iPhone hearing aids were available in 2014](https://www.gn.com/-/media/Files/Financial-Download-Center/2019/Annual-Report-2018/GN-Annual-Report-2018.pdf#page=6). In 2019, [Google, GN Hearing and Cochlear brought direct streaming to Android](https://www.gn.com/newsroom/news/2019/august/direct-streaming-to-people-with-hearing-loss) with **Audio Streaming for Hearing Aids (ASHA)**.
+
+Both approaches were already in use when the Bluetooth SIG [completed LE Audio in 2022](https://www.bluetooth.com/press/completion-le-audio/). Microsoft [announced Windows 11 hearing aid support in 2023](https://blogs.windows.com/windows-insider/2023/10/18/announcing-windows-11-insider-preview-build-25977-canary-channel/) using that newer standard. It gives manufacturers a common way to support playback and calls across different devices.
+
+The catch is that **both ends have to support LE Audio**. ASHA uses Bluetooth Low Energy too, but it sends sound differently. Even a brand-new PC with LE Audio can leave you in exactly the same position if your hearing aids support ASHA or Made for iPhone but lack LE Audio.
+
+Microsoft [documents that gap](https://support.microsoft.com/en-us/accessibility/windows/using-hearing-devices-with-your-windows-11-pc). We couldn’t find a public explanation for its decision to leave ASHA out.
+
+## The part we solved
+
+We asked each hearing aid which ear it belonged to and where to send the sound. Both answered. Then we tried to open the two channels that carry the sound. None of the Windows interfaces we tested could do that for ASHA.
+
+So we built that part. OpenASHA captures sound from Windows apps, mutes the speakers and sends a separate, synchronized stream to each ear. You don’t need a special media player.
+
+The first prototype played *Mary Had a Little Lamb* in the left ear, then the right, then both together. Later, [we heard the melody through the native app](native/VALIDATION.md#physical-trial-on-12-december-2026). **The radio inside the handheld could do it all along.**
+
+![OpenASHA playback controls with separate battery levels, volume, Release audio and Stop](docs/playback.png)
+
+*OpenASHA with simulated readings. You can adjust volume, check both batteries and give another device a turn. Windows Sound still shows the speakers.*
+
+## Why your Bluetooth keyboard disconnects
+
+To send that audio, OpenASHA temporarily takes control of the radio through WinUSB, a driver included with Windows. Windows can’t use that same radio for your keyboard, mouse or controller while OpenASHA holds it. **Stop** hands the radio back.
+
+We tried sharing the radio through a virtual USB bridge. Our Bluetooth keyboard wouldn’t reconnect until we paired it again. We left the bridge out of the preview.
+
+Could we write a driver to share it? A new kernel driver for a normal Windows 11 PC with Secure Boot enabled [needs Microsoft signing](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/kernel-mode-code-signing-policy--windows-vista-and-later-). We don’t have a signed driver for this. Signing would clear one hurdle. We still have to design and test a way to share the radio without breaking other connections or pairings.
+
+[What we tried, what went wrong and how to test a fix →](docs/windows-audio.md)
+
+## What Microsoft could fix
+
+Microsoft could add ASHA playback to Windows so you could select your hearing aids in **Sound**. It could also give apps a supported way to open those audio channels while Windows manages Bluetooth.
+
+We’d love to see the day you can pair your hearing aids, start a game, keep using your Bluetooth controller and never need to install OpenASHA.
+
+## Try the preview
+
+If both your PC and your hearing aids support LE Audio, [try Windows’ built-in support first](https://support.microsoft.com/en-us/accessibility/windows/using-hearing-devices-with-your-windows-11-pc).
+
+> [!WARNING]
+> **Unstable, unsigned preview for Windows 11 x64.** Only one MediaTek MT7922 Bluetooth adapter configuration is supported. Check for `USB\VID_0489&PID_E0F5&MI_00` in [Device Manager](docs/compatibility.md#check-your-computer). Scanning, pairing and listening disconnect other Bluetooth devices on that radio. Have a touchscreen, built-in controls or wired input ready.
+
+You need a pair of **ASHA hearing aids**. We tested Oticon Real 1 on earlier builds. The current preview still needs listening tests. ASHA is playback only, so use a separate microphone for voice chat.
+
+**[v0.2.7-preview.1](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.7-preview.1)** · [Install or upgrade](docs/setup.md) · [Previous preview](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.3-preview.1)
 
 | Package | Best for | Integrity |
 | --- | --- | --- |
 | [Windows x64 MSI](https://github.com/rhematt/OpenASHA/releases/download/v0.2.7-preview.1/OpenASHA-Native-x64.msi) | Install for your account with a Start menu shortcut | [MSI SHA-256](https://github.com/rhematt/OpenASHA/releases/download/v0.2.7-preview.1/OpenASHA-Native-x64.msi.sha256) |
 | [Portable ZIP](https://github.com/rhematt/OpenASHA/releases/download/v0.2.7-preview.1/OpenASHA-Native-x64.zip) | Run from a writable folder | [ZIP SHA-256](https://github.com/rhematt/OpenASHA/releases/download/v0.2.7-preview.1/OpenASHA-Native-x64.zip.sha256) |
 
-[Check the checksum](docs/setup.md#verify-the-download) before opening either file. The radio helper requires administrator approval under the same Windows account.
+[Verify the download](docs/setup.md#verify-the-download) before opening it. The app needs [Microsoft Edge WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). Installing the radio helper requires administrator approval.
 
-### First listen
+### Your first listen
 
-1. Open **OpenASHA Native → Help → Setup and recovery → Run checks**. Use **Set up helper** for a missing or outdated service.
-2. Choose **File → Add hearing aids** for a new set. If upgrading from 0.1.x, [copy your saved pairs](docs/setup.md#move-from-01x) before removing the old app.
-3. Pause other sources, choose **Connect** and play familiar audio at low volume. Check both ears.
-4. **Pause media before pressing Stop.** Sound may return to your speakers. Wait for Windows Bluetooth to return.
+1. Leave the built-in speakers selected in Windows. In OpenASHA, open **Help → Setup and recovery → Run checks**. Choose **Set up helper** if needed.
+2. Choose **File → Add hearing aids**, or [copy saved pairs from 0.1.x](docs/setup.md#move-from-01x).
+3. Pause other sources. Select **Connect** and play something familiar at low volume. Check both ears.
+4. **Pause playback before pressing Stop.** Sound can return to the speakers.
 
-## Playback and audio sources
+## Help someone with the same hearing aids
 
-Use the [Fluent dashboard](native/README.md) to adjust volume and check each battery. **Settings → Audio sources** controls when Windows takes over playback and whether to pause a paired player.
+If you try another pair, [tell us what you heard](https://github.com/rhematt/OpenASHA/issues/new?template=bug_report.yml). Did sound reach both ears? Did it stay there? Did your other Bluetooth devices reconnect after Stop? Include the hardware models and Windows build. Leave out names, device addresses and pairing records.
 
-![Fluent playback dashboard showing example battery levels and controls for both hearing aids](docs/playback.png)
-
-*OpenASHA 0.2.7 preview 1 with simulated readings.*
-
-Direct playback works independently of the phone. If another device is using the aids, pause it before playing on Windows. The optional remote can request Pause on one selected device through Apple Media Service or, experimentally, Generic Media Control Service. Playback priority depends on the aids and the other player.
+## Guides and support
 
 | Task | Guide |
 | --- | --- |
