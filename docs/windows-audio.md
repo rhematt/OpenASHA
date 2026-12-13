@@ -27,22 +27,39 @@ The protocols make different demands on the Bluetooth controller. LE Audio uses 
 
 ## Where the Windows path stopped
 
-The [Android Open Source Project’s ASHA specification](https://source.android.com/docs/core/connect/bluetooth/asha) describes two separate jobs.
+The [ASHA specification](https://source.android.com/docs/core/connect/bluetooth/asha) calls for two kinds of communication with each hearing aid. The distinction explains why a device can answer Windows and still stay silent.
 
-1. **Set up the stream.** Read the hearing aid properties and audio port, negotiate playback and receive status updates through the Generic Attribute Profile (GATT).
-2. **Send the sound.** Open an encrypted Bluetooth LE L2CAP connection-oriented channel for each ear. The aid grants credits that tell the sender how much data it can accept. The two ears have separate credit counts but need matching audio sequence numbers.
+![Windows 11 could read both hearing aids’ details on the test PC, but offered no ASHA sound output.](../assets/windows-asha-gap.svg)
 
-In Windows we read both ports over GATT. A connection attempt to the reported port failed even while the aid still answered GATT requests. Requesting a shorter connection interval also left the keyboard working, but that test established only that Windows could adjust the link timing.
+### Reading the audio port
 
-Microsoft documents [RFCOMM for Bluetooth sockets](https://learn.microsoft.com/en-us/windows/win32/bluetooth/bluetooth-and-socket) and [L2CAP connections for kernel profile drivers](https://learn.microsoft.com/en-us/windows-hardware/drivers/bluetooth/creating-a-l2cap-client-connection-to-a-remote-device). The presence of L2CAP in the [Windows Bluetooth stack](https://learn.microsoft.com/en-us/windows-hardware/drivers/bluetooth/bluetooth-driver-stack) does not establish that an application can open the particular LE credit-based channels ASHA needs. We have yet to find a supported interface that lets OpenASHA do that on the tested PC while Windows retains the adapter. That finding is limited to the interfaces and hardware we tested.
+Over the Generic Attribute Profile (GATT), the PC can read each aid’s side and its `LE_PSM_OUT` characteristic. The value is a Protocol/Service Multiplexer (PSM), much like a port number. It tells the PC which service to request when it opens a channel. Knowing the number doesn’t open the channel.
+
+### Opening a channel to each ear
+
+[Logical Link Control and Adaptation Protocol (L2CAP)](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-61/out/en/host/logical-link-control-and-adaptation-protocol-specification.html) lets different kinds of traffic share a Bluetooth link. Even GATT reads use L2CAP underneath, through the [Attribute Protocol](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-61/out/en/host/attribute-protocol--att-.html). ASHA audio needs an additional channel on each encrypted LE link.
+
+1. **Connect.** The PC requests a credit-based L2CAP connection-oriented channel (CoC) at each aid’s PSM. Each ear grants its own initial credits.
+2. **Start.** With the channels open and the links configured, the PC sends the ASHA Start command through GATT and waits for each aid to confirm it is ready.
+3. **Stream.** Audio travels over the new channels. Each credit allows the sender to transmit one L2CAP data frame on that channel. When the PC uses its last credit for the left ear, it must wait for more from that aid. Credits for the right ear can’t be transferred. Matching sequence numbers let the aids identify audio from the same instant.
+
+### What the Windows test established
+
+Windows read both ports. The attempt to connect to the left aid’s reported PSM failed even while it still answered GATT requests. We could also request a shorter link interval while the Bluetooth keyboard kept working. Neither test opened an ASHA audio channel.
+
+Microsoft documents [RFCOMM for Bluetooth sockets](https://learn.microsoft.com/en-us/windows/win32/bluetooth/bluetooth-and-socket) and [L2CAP connections for kernel profile drivers](https://learn.microsoft.com/en-us/windows-hardware/drivers/bluetooth/creating-a-l2cap-client-connection-to-a-remote-device). We couldn’t find a supported interface to open ASHA’s **LE credit-based channels** through [Microsoft’s Bluetooth stack](https://learn.microsoft.com/en-us/windows-hardware/drivers/bluetooth/bluetooth-driver-stack) on this PC. That’s a limit of the interfaces we tested. It doesn’t establish which features Windows uses internally.
 
 ## How OpenASHA gets sound to both ears
 
 The [radio service](../native/service/README.md) temporarily binds the supported Bluetooth USB function to [WinUSB](https://learn.microsoft.com/en-us/windows-hardware/drivers/usbcon/winusb-installation). This gives the app a way to talk to the controller directly. The app runs the Bluetooth host functions it needs in user mode.
 
+![Audio from PC apps goes through OpenASHA to the built-in radio, which sends one synchronized stream to each hearing aid.](../assets/asha-playback.svg)
+
 The [Rust audio and transport code](architecture.md#playback-path) captures Windows application audio, encodes each ear’s samples with G.722 and sends one frame per ear every 20 milliseconds. The [listening record](../native/VALIDATION.md#physical-trial-on-12-december-2026) distinguishes a test that reported streaming but produced silence from a later test where the listener actually heard sound in both ears.
 
 The price is exclusive access. Windows normally manages the connections to your keyboard, mouse and controller. While WinUSB owns the Bluetooth function, those devices lose their host. A mouse using a separate USB receiver has a different path and can keep working.
+
+![The keyboard and mouse stay connected when Windows controls the radio. They disconnect while OpenASHA uses that same radio.](../assets/radio-ownership.svg)
 
 Selecting **Stop** closes the audio links and returns the radio to the original Windows driver. Pause media first, because sound can return to the speakers. If Bluetooth fails to return, follow the [recovery guide](troubleshooting.md).
 
