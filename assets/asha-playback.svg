@@ -32,7 +32,7 @@
       <path d="M40 10C65 -4 88 10 86 33C85 46 76 52 69 62" stroke="#b8e9fb" stroke-width="3.6"/>
       <g transform="rotate(36 65 66)">
         <path d="M60 61V55Q65 51 70 55V61" fill="#88d7ea"/>
-        <path d="M54 72Q54 60 65 60Q76 60 76 72Z" stroke="#a2e3ed" stroke-width="3" fill="#306480"/>
+        <path d="M54 61Q54 75 65 75Q76 75 76 61Z" stroke="#a2e3ed" stroke-width="3" fill="#306480"/>
       </g>
       <path d="M25 13L35 6Q41 4 46 11L49 18L43 29Z" fill="#a9ecf5"/>
       <path d="M6 79C0 63 5 29 23 14C30 8 42 13 45 21C50 33 33 50 32 71C31 85 27 90 19 90Q10 90 6 79Z" stroke="currentColor" stroke-width="4" fill="url(#glass)"/>
