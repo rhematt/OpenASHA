@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="800" height="248" viewBox="0 0 800 248" role="img" aria-labelledby="title desc">
+  <title id="title">One Windows mix, two synchronized streams</title>
+  <desc id="desc">OpenASHA captures the Windows app mix and encodes both channels in G.722. The built-in radio sends a matching 20 millisecond frame to each hearing aid on its own ASHA channel.</desc>
+  <defs>
+    <linearGradient id="sea" x2="100%" y2="18%">
+      <stop stop-color="#79ccff"/><stop offset="1" stop-color="#55eed1"/>
+    </linearGradient>
+    <radialGradient id="night" cx="72%" cy="8%" r="96%">
+      <stop stop-color="#0b3044"/><stop offset="1" stop-color="#051b2c"/>
+    </radialGradient>
+    <linearGradient id="glass" x2="40%" y2="100%">
+      <stop stop-color="#215572"/><stop offset="1" stop-color="#0a253a"/>
+    </linearGradient>
+    <g id="player" stroke-linejoin="round">
+      <rect x="-54" y="-40" width="108" height="80" rx="9" fill="url(#glass)" stroke="#89d6ff" stroke-width="4"/>
+      <path d="M-9 -23V9L16 -7Z" fill="#b5eaff" stroke="#b5eaff" stroke-width="4"/>
+      <path d="M-38 24H38" stroke="#58809d" stroke-width="4" stroke-linecap="round"/>
+      <path d="M-38 24H-6" stroke="#63ebdf" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="-6" cy="24" r="5" fill="#63ebdf"/>
+    </g>
+    <g id="app">
+      <rect x="-45" y="-45" width="90" height="90" rx="23" fill="url(#glass)" stroke="url(#sea)" stroke-width="3.5"/>
+      <path d="M-31 -5V5M-21 -15V15M-10 -26V26M0 -8V8M10 -21V21M21 -12V12M31 -4V4" stroke="url(#sea)" stroke-width="6" stroke-linecap="round"/>
+    </g>
+    <g id="radio" stroke="#99dbfe" stroke-linecap="round" stroke-width="4">
+      <path d="M-23 -46V46M-8 -46V46M8 -46V46M23 -46V46M-46 -23H46M-46 -8H46M-46 8H46M-46 23H46"/>
+      <rect x="-36" y="-36" width="72" height="72" rx="10" fill="url(#glass)"/>
+      <path d="M-12 -12L12 11L0 21V-21L12 -11L-12 12" fill="none" stroke="#e4f8ff" stroke-linejoin="round"/>
+    </g>
+    <g id="aid" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M40 10C65 -4 88 10 86 33C85 46 76 52 69 62" stroke="#b8e9fb" stroke-width="3.6"/>
+      <g transform="rotate(36 65 66)">
+        <path d="M60 61V55Q65 51 70 55V61" fill="#88d7ea"/>
+        <path d="M54 72Q54 60 65 60Q76 60 76 72Z" stroke="#a2e3ed" stroke-width="3" fill="#306480"/>
+      </g>
+      <path d="M25 13L35 6Q41 4 46 11L49 18L43 29Z" fill="#a9ecf5"/>
+      <path d="M6 79C0 63 5 29 23 14C30 8 42 13 45 21C50 33 33 50 32 71C31 85 27 90 19 90Q10 90 6 79Z" stroke="currentColor" stroke-width="4" fill="url(#glass)"/>
+      <path d="M26 30L20 43" stroke="#daf5ff" stroke-width="5"/>
+      <circle cx="15.5" cy="59" r="2.6" fill="currentColor"/>
+    </g>
+  </defs>
+  <rect width="800" height="248" rx="18" fill="url(#night)"/>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="600" text-anchor="middle" fill="#f1f9ff">
+    <g fill="none" stroke="#7bd6fc" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M154 104H212M199 94L212 104L199 114"/>
+      <path d="M335 104H395M382 94L395 104L382 114"/>
+      <path d="M521 104H544Q558 104 558 90V74Q558 60 572 60H609M596 50L609 60L596 70" stroke="#60eed3"/>
+      <path d="M521 104H544Q558 104 558 118V173Q558 187 572 187H609M596 177L609 187L596 197" stroke="#60eed3"/>
+    </g>
+    <g fill="#89f0d8" font-size="22">
+      <text x="565" y="40">L2CAP</text>
+      <text x="565" y="223">L2CAP</text>
+    </g>
+    <use xlink:href="#player" x="83" y="104"/>
+    <text x="83" y="191">PC apps</text>
+    <use xlink:href="#app" x="274" y="104"/>
+    <text x="274" y="191">OpenASHA</text>
+    <use xlink:href="#radio" x="459" y="104"/>
+    <text x="459" y="191">PC radio</text>
+    <g color="#6deed1" fill="#89f0d8" text-anchor="start">
+      <use xlink:href="#aid" transform="translate(625 23) scale(.81)"/>
+      <text x="708" y="69">Left</text>
+      <use xlink:href="#aid" transform="translate(625 150) scale(.81)"/>
+      <text x="708" y="196">Right</text>
+    </g>
+  </g>
+</svg>

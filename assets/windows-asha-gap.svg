@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="800" height="240" viewBox="0 0 800 240" role="img" aria-labelledby="title desc">
+  <title id="title">Windows can read the aids but cannot play ASHA audio</title>
+  <desc id="desc">On the test PC, Windows 11 could read both hearing aids over Bluetooth. The aids did not appear as a sound output for ASHA playback.</desc>
+  <defs>
+    <linearGradient id="sea" x2="100%" y2="18%">
+      <stop stop-color="#79ccff"/><stop offset="1" stop-color="#55eed1"/>
+    </linearGradient>
+    <radialGradient id="night" cx="72%" cy="8%" r="96%">
+      <stop stop-color="#0b3044"/><stop offset="1" stop-color="#051b2c"/>
+    </radialGradient>
+    <linearGradient id="glass" x2="40%" y2="100%">
+      <stop stop-color="#215572"/><stop offset="1" stop-color="#0a253a"/>
+    </linearGradient>
+    <g id="pc" stroke="#86d6ff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="-55" y="-42" width="110" height="74" rx="8" fill="url(#glass)"/>
+      <path d="M-68 33H-15L-10 37H10L15 33H68L61 42Q59 45 50 45H-50Q-59 45 -61 42Z" fill="#174460"/>
+      <path d="M-33 -9V0M-22 -17V8M-11 -27V18M0 -14V5M11 -22V13M22 -14V5M33 -9V0" stroke="url(#sea)" stroke-width="5.5"/>
+    </g>
+    <g id="aid" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M40 10C65 -4 88 10 86 33C85 46 76 52 69 62" stroke="#b8e9fb" stroke-width="3.6"/>
+      <g transform="rotate(36 65 66)">
+        <path d="M60 61V55Q65 51 70 55V61" fill="#88d7ea"/>
+        <path d="M54 72Q54 60 65 60Q76 60 76 72Z" stroke="#a2e3ed" stroke-width="3" fill="#306480"/>
+      </g>
+      <path d="M25 13L35 6Q41 4 46 11L49 18L43 29Z" fill="#a9ecf5"/>
+      <path d="M6 79C0 63 5 29 23 14C30 8 42 13 45 21C50 33 33 50 32 71C31 85 27 90 19 90Q10 90 6 79Z" stroke="currentColor" stroke-width="4" fill="url(#glass)"/>
+      <path d="M26 30L20 43" stroke="#daf5ff" stroke-width="5"/>
+      <circle cx="15.5" cy="59" r="2.6" fill="currentColor"/>
+    </g>
+    <g id="ok" stroke="#5cefce" fill="#083a40" stroke-linecap="round" stroke-linejoin="round">
+      <circle r="21" stroke-width="3"/><path d="M-9 0L-3 6L10 -7" fill="none" stroke-width="4.5"/>
+    </g>
+    <g id="no" stroke="#ffb193" fill="#412c30" stroke-linecap="round">
+      <circle r="21" stroke-width="3"/><path d="M-7 -7L7 7M7 -7L-7 7" stroke-width="4.5"/>
+    </g>
+  </defs>
+  <rect width="800" height="240" rx="18" fill="url(#night)"/>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="600" text-anchor="middle" fill="#f1f9ff">
+    <use xlink:href="#pc" transform="translate(113 100)"/>
+    <text x="113" y="191">Windows 11</text>
+    <g color="#6eead7">
+      <use xlink:href="#aid" transform="translate(609 56) scale(.92)"/>
+      <use xlink:href="#aid" transform="translate(694 68) scale(.92)"/>
+    </g>
+    <text x="689" y="191">ASHA aids</text>
+
+    <text x="400" y="46" fill="#72efd3">GATT reads both ports</text>
+    <path d="M208 84H592M222 74L208 84L222 94M578 74L592 84L578 94" stroke="#5cefce" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <use xlink:href="#ok" x="400" y="84"/>
+    <path d="M208 155H368M432 155H592" stroke="#ffb193" stroke-width="4" stroke-dasharray="9 12" stroke-linecap="round"/>
+    <use xlink:href="#no" x="400" y="155"/>
+    <text x="400" y="212" fill="#ffbd9e">No LE L2CAP audio path</text>
+  </g>
+</svg>

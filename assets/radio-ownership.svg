@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="800" height="348" viewBox="0 0 800 348" role="img" aria-labelledby="title desc">
+  <title id="title">One Bluetooth radio, two different owners</title>
+  <desc id="desc">With Windows in control, the keyboard and mouse can use the radio. When OpenASHA takes exclusive control via WinUSB, those devices disconnect. Stop returns the radio to Windows.</desc>
+  <defs>
+    <linearGradient id="sea" x2="100%" y2="18%">
+      <stop stop-color="#79ccff"/><stop offset="1" stop-color="#55eed1"/>
+    </linearGradient>
+    <radialGradient id="night" cx="72%" cy="8%" r="96%">
+      <stop stop-color="#0b3044"/><stop offset="1" stop-color="#051b2c"/>
+    </radialGradient>
+    <linearGradient id="glass" x2="40%" y2="100%">
+      <stop stop-color="#215572"/><stop offset="1" stop-color="#0a253a"/>
+    </linearGradient>
+    <g id="pc" stroke="#86d6ff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="-55" y="-42" width="110" height="74" rx="8" fill="url(#glass)"/>
+      <path d="M-68 33H-15L-10 37H10L15 33H68L61 42Q59 45 50 45H-50Q-59 45 -61 42Z" fill="#174460"/>
+      <path d="M-33 -9V0M-22 -17V8M-11 -27V18M0 -14V5M11 -22V13M22 -14V5M33 -9V0" stroke="url(#sea)" stroke-width="5.5"/>
+    </g>
+    <g id="app">
+      <rect x="-45" y="-45" width="90" height="90" rx="23" fill="url(#glass)" stroke="url(#sea)" stroke-width="3.5"/>
+      <path d="M-31 -5V5M-21 -15V15M-10 -26V26M0 -8V8M10 -21V21M21 -12V12M31 -4V4" stroke="url(#sea)" stroke-width="6" stroke-linecap="round"/>
+    </g>
+    <g id="radio" stroke="#99dbfe" stroke-linecap="round" stroke-width="4">
+      <path d="M-23 -46V46M-8 -46V46M8 -46V46M23 -46V46M-46 -23H46M-46 -8H46M-46 8H46M-46 23H46"/>
+      <rect x="-36" y="-36" width="72" height="72" rx="10" fill="url(#glass)"/>
+      <path d="M-12 -12L12 11L0 21V-21L12 -11L-12 12" fill="none" stroke="#e4f8ff" stroke-linejoin="round"/>
+    </g>
+    <g id="accessories" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round">
+      <rect x="-87" y="-29" width="113" height="58" rx="7" fill="url(#glass)"/>
+      <path d="M-73 -15H13M-73 -1H13" stroke-dasharray="4 12" stroke-width="5"/>
+      <path d="M-73 14H-68M-56 14H-6M6 14H11" stroke-width="5"/>
+      <rect x="44" y="-32" width="42" height="64" rx="21" fill="url(#glass)"/>
+      <path d="M65 -32V-8M45 -8H85"/><rect x="61" y="-24" width="8" height="12" rx="4" fill="currentColor" stroke="none"/>
+    </g>
+    <g id="ok" stroke="#5cefce" fill="#083a40" stroke-linecap="round" stroke-linejoin="round">
+      <circle r="21" stroke-width="3"/><path d="M-9 0L-3 6L10 -7" fill="none" stroke-width="4.5"/>
+    </g>
+    <g id="no" stroke="#ffb193" fill="#412c30" stroke-linecap="round">
+      <circle r="21" stroke-width="3"/><path d="M-7 -7L7 7M7 -7L-7 7" stroke-width="4.5"/>
+    </g>
+  </defs>
+  <rect width="800" height="348" rx="18" fill="url(#night)"/>
+  <g font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="600" text-anchor="middle" fill="#f1f9ff">
+    <path d="M30 174H770" stroke="#2d5064" stroke-width="2"/>
+    <g fill="none" stroke="#80d4ff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M184 68H289M276 58L289 68L276 78"/>
+      <path d="M184 237H289M276 227L289 237L276 247"/>
+      <path d="M417 68H556" stroke="#5cefce"/>
+      <path d="M417 237H556" stroke="#ffb193" stroke-dasharray="9 11"/>
+    </g>
+    <use xlink:href="#ok" x="487" y="68"/>
+    <use xlink:href="#no" x="487" y="237"/>
+
+    <!-- The top and bottom rows show the same physical adapter. -->
+    <use xlink:href="#pc" transform="translate(102 68) scale(.85)"/>
+    <use xlink:href="#radio" transform="translate(353 68) scale(.88)"/>
+    <use xlink:href="#accessories" transform="translate(670 68)" color="#7ff4d5"/>
+    <text x="102" y="143">Windows</text>
+    <text x="353" y="143">PC radio</text>
+    <text x="670" y="143" fill="#80f2d8">Connected</text>
+
+    <use xlink:href="#app" transform="translate(102 237) scale(.92)"/>
+    <use xlink:href="#radio" transform="translate(353 237) scale(.88)"/>
+    <use xlink:href="#accessories" transform="translate(670 237)" color="#c6cfda"/>
+    <text x="102" y="312">OpenASHA</text>
+    <text x="353" y="312">Same radio</text>
+    <text x="670" y="312" fill="#ffbd9e">Disconnected</text>
+  </g>
+</svg>
