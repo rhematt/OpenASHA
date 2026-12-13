@@ -1,25 +1,48 @@
 # How OpenASHA plays Windows audio
 
-The current release is a Rust and C application for Windows 11 x64. It uses a Windows service for the driver transition and a user-mode Bluetooth host for streaming. It does not install a custom kernel driver or create a Windows sound endpoint.
+OpenASHA streams application audio to two ASHA hearing aids. The Rust application runs as the signed-in user. A C service switches one supported USB Bluetooth function between the original Windows driver and WinUSB. The application implements the Bluetooth LE host while it owns that radio. Other Bluetooth devices using it disconnect.
 
-## One listening session
+## Playback path
 
-1. **Start and select.** The [app](../native/app/src/main.rs) loads the selected local pair and settings. A second launch activates the first window. Only a saved set selected for automatic connection starts listening at launch. The `--setup` argument suppresses that start on a fresh launch.
-2. **Capture.** The [audio component](../native/audio/README.md) uses Windows process loopback, excluding the app's own process tree. It checks the speaker route and guards speaker mute. A separate process helps restore the previous mute state after an unexpected exit. Start and stop on a quiet source.
-3. **Acquire the adapter.** The [broker](../native/service/README.md) checks the supported USB function and saved OEM binding. For a lease it switches that function to WinUSB. Windows cannot use the same radio concurrently. A separate heartbeat lets the broker detect a lost client.
-4. **Open both links.** The [transport](../native/transport/README.md) communicates directly with the controller, reconnects the two encrypted links and validates ASHA properties and side. It opens a separate LE L2CAP credit-based audio channel using each aid's reported port. Reading a GATT characteristic does not establish either audio channel.
-5. **Stream.** The [worker](../native/app/src/worker.rs) coordinates the two ears. Each 20 ms block produces 320 samples per ear at 16 kHz. Each packet contains a shared sequence number and 160 G.722 bytes for that ear. The two channels have independent credits. Device details report frame submissions and capture statistics. Listener confirmation is needed to establish audible playback.
-6. **Release.** A stream can stop during silence while the listener remains connected. The dashboard's **Stop** ends the session, closes the transport and requests restoration of the OEM driver. The guard restores the previous speaker state. Wait for Windows Bluetooth to return.
+| Stage | Responsibility |
+| --- | --- |
+| [Capture](../native/audio/README.md) | Windows process loopback captures the mix outside the OpenASHA process tree. The audio engine checks the default speaker route and mutes the speakers. A guard process helps restore their previous mute state after an unexpected exit. |
+| [Radio access](../native/service/README.md) | The service checks the adapter and original driver before switching to WinUSB. A separate heartbeat lets it detect a lost client. |
+| [Link setup](../native/transport/README.md) | The host reconnects two encrypted links, checks the pair identifier and side, reads each aid's audio port over GATT and opens a separate LE L2CAP credit-based channel for each ear. |
+| [Streaming](../native/app/src/worker.rs) | Each 20 ms block contains 320 samples per ear at 16 kHz. The worker sends a shared sequence number and 160 bytes of G.722 per ear. Each channel has its own credits. |
+| [Recovery](troubleshooting.md) | Stop closes the links and returns the USB function to its original driver. The audio guard restores the previous speaker mute state. |
 
-## Phone and startup
+The [ASHA specification](https://source.android.com/docs/core/connect/bluetooth/asha) describes the control point and media path. Discovering the service establishes neither audio channel. OpenASHA waits for a write response and a successful AudioStatusPoint notification from each active aid before sending frames. The sent counters measure host submissions. The [validation record](../native/VALIDATION.md) separates those observations from listening trials.
 
-The optional [phone integration](../native/app/src/phone.rs) uses Apple Media Service to request Pause before acquiring the radio. It can observe supported Windows media sessions for a return request. It does not implement the MFi audio protocol or guarantee call priority. Connection setup and driver changes take time.
+## Audio sources
 
-The per-user Startup shortcut controls launch. The app's preference selects which saved pair may connect. Windows controls whether activation happens in Xbox mode or is deferred until desktop entry. See [startup](setup.md#xbox-mode-startup).
+The 0.2.7 preview separates three decisions in [the switching policy](../native/app/src/handoff.rs).
 
-## System boundaries
+1. **When to request playback.** Direct mode can start on Connect or wait for Windows playback. Automatic startup in direct mode waits by default. A Windows media session entering Play can trigger a request. The optional game and app path also checks for sustained audio outside system sounds. After a release it requires a quiet interval first.
+2. **Whether to ask a remote to pause.** Direct mode goes straight to the aids. With one explicitly selected remote enabled, OpenASHA uses Windows Bluetooth before taking the radio. Sign-in alone yields to active remote playback. A subsequent user request can send Pause. A successful write still requires confirmation of the paused state.
+3. **When to give the radio back.** If both links disappear, the worker releases the adapter and can pause a single active Windows player while closing the links. A new Windows Play request or **Resume on PC** can reconnect. A link loss cannot identify which device, if any, took over.
 
-- The signed Windows driver stack is restored between leases. No stack-sharing path is shipped.
-- The service owns the radio transition. The UI owns the profile and protected keys. The app does not send captured audio, pairing secrets or media names to the service.
-- The [MSI](../native/installer/README.md) installs files and a shortcut. Service installation is separate. See the [security policy](../SECURITY.md) before reporting an issue.
-- The Windows and hardware checks in the [validation record](../native/VALIDATION.md) describe what has been exercised. They do not establish compatibility with arbitrary radios or hearing aids.
+A phone already using the aids may leave no ASHA channel available. In a [direct trial](../native/VALIDATION.md), one aid returned `0x0004` before the ASHA Start command. Pausing that phone allowed Windows playback. Other causes are possible. See [busy aids](troubleshooting.md#aids-busy) for recovery.
+
+| Session state | Radio owner | Built-in speakers |
+| --- | --- | --- |
+| Waiting for Windows audio or released | Windows | Muted by OpenASHA |
+| Connected, including silence or app mute | OpenASHA | Muted by OpenASHA |
+| Stopped after successful restoration | Windows | Previous mute state |
+
+An ASHA Stop during silence leaves the links available for another stream. **Release audio** closes the links but keeps the listener running. **Stop** ends the listener.
+
+## Optional remote control
+
+The [remote module](../native/app/src/phone.rs) supports [Apple Media Service](https://developer.apple.com/library/archive/documentation/CoreBluetooth/Reference/AppleMediaService_Reference/Specification/Specification.html). An experimental [Generic Media Control Service client](../native/app/src/gmcs.rs) checks for Pause support, watches the control point result and reads the final media state. See the [Bluetooth SIG Media Control Service specification](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/35697-MCS-html5/out/en/index-en.html). GMCS needs hardware validation.
+
+Both paths require a separate Windows pairing and service access. Neither can control calls or guarantee that a player will give up the audio route. Battery telemetry from the aids is independent of media control. OpenASHA does not implement MFi audio handoff.
+
+## Desktop and service boundaries
+
+- The Fluent dashboard uses Microsoft Fluent UI React in WebView2. The app bundles its interface locally. Windows menus, the tray and taskbar commands remain native.
+- Rust owns the selected profile, protected pairing records and worker. The dashboard receives display state and sends control requests. Pairing secrets, arbitrary file operations and privileged service commands must stay outside the web content.
+- The [MSI](../native/installer/README.md) installs the application for the current user. Administrator approval for the radio service is separate. The service has no use for pairing secrets, captured audio or media titles.
+- The [startup settings](setup.md#xbox-mode-startup) control whether the dashboard appears at sign-in and which pair may connect. On a fresh launch, `--setup` skips automatic connection. A second launch activates the existing window.
+
+See the [security policy](../SECURITY.md) and [development guide](../native/DEVELOPMENT.md) before modifying these boundaries.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #![windows_subsystem = "windows"]
+mod handoff;
 mod phone;
 mod startup;
 mod store;
@@ -32,12 +33,12 @@ struct App {
     xbox: bool,
     runner: Option<Run>,
     view: View,
-    offset: usize,
     focus: i32,
     volume: u8,
     previous: u8,
     peaks: [u8; 2],
     stats: worker::Stats,
+    release_timing: Option<worker::ReleaseTiming>,
     batteries: [Option<u8>; 2],
     signal: [Option<i32>; 2],
     details: [BTreeMap<String, String>; 2],
@@ -52,7 +53,8 @@ struct App {
     closing: bool,
     can_import: bool,
     found: Vec<(String, String)>,
-    candidate: Option<(String, String)>,
+    remotes: Vec<(String,String)>,
+    remote_name: String,
 }
 impl App {
     fn new(root: PathBuf) -> Self {
@@ -74,12 +76,12 @@ impl App {
             xbox: false,
             runner: None,
             view: View::Home,
-            offset: 0,
             focus: HOME,
             volume: 30,
             previous: 30,
             peaks: [0; 2],
             stats: Default::default(),
+            release_timing: None,
             batteries: [None; 2],
             signal: [None; 2],
             details: Default::default(),
@@ -94,7 +96,8 @@ impl App {
             closing: false,
             can_import: store::stable().is_some(),
             found: vec![],
-            candidate: None,
+            remotes: vec![],
+            remote_name: String::new(),
         }
     }
     fn refresh(&mut self) -> Res<()> {
@@ -126,7 +129,6 @@ impl App {
     fn go(&mut self, view: View) {
         self.info.clear();
         self.error = None;
-        self.offset = 0;
         self.focus = match view {
             View::Home => {
                 if self.pair().is_some() {
@@ -181,7 +183,7 @@ impl App {
             Job::Setup => "Preparing Bluetooth…",
             Job::Enroll(..) => "Pairing…",
             Job::Scan => "Scanning…",
-            Job::FindPhone | Job::CheckPhone | Job::Pin(_) => "Checking iPhone…",
+            Job::FindPhone | Job::CheckPhone | Job::Pin(..) => "Checking remote…",
         }
         .into();
         if matches!(job, Job::Listen(..)) {
@@ -237,13 +239,18 @@ impl App {
             Job::Setup => self.info = "Bluetooth helper ready.".into(),
             Job::Uninstall => self.info = "Native helper removed.".into(),
             Job::Restore => self.info = "Windows Bluetooth is active.".into(),
-            Job::CheckPhone => self.info = "The saved iPhone responded. Both media controls are available.".into(),
+            Job::CheckPhone => self.info = "Remote controls available.".into(),
             Job::Probe => {
                 self.info = "Audio output, Bluetooth radio and helper checks passed.".into()
             }
-            Job::Pin(_) => {
-                self.candidate = None;
-                self.info = "iPhone priority is on.".into()
+            Job::Pin(_, name) => {
+                self.remotes.clear();
+                self.remote_name = name;
+                let mut opt = self.options.clone();
+                opt.pause_phone = true;
+                opt.save(&self.root)?;
+                self.options = opt;
+                self.info = "Remote Pause enabled.".into()
             }
             _ => (),
         }
@@ -301,7 +308,7 @@ impl App {
                 if s.starts_with("Restoring") {
                     self.clear_links()
                 }
-                if s.starts_with("Resuming") || s.starts_with("Checking iPhone") {
+                if s.starts_with("Resuming") || s.starts_with("Checking remote") {
                     self.released = false;
                     self.phone_blocked = false;
                     self.info.clear()
@@ -323,6 +330,7 @@ impl App {
             match evt {
                 Event::Message(s) => self.message(s),
                 Event::Stats(s) => self.stats = s,
+                Event::Timing(timing) => self.release_timing = Some(timing),
                 Event::Ready(live, mono) => {
                     self.ready = true;
                     self.released = false;
@@ -349,7 +357,8 @@ impl App {
                     self.phone_blocked = true;
                     self.info = reason;
                 }
-                Event::Phone(id, name) => self.candidate = Some((id, name)),
+                Event::Remotes(items) => self.remotes = items,
+                Event::Checked(name) => self.remote_name = name,
                 Event::Done(result) => {
                     if let Err(e) = self.finish(result) {
                         self.error = Some(e)
@@ -365,13 +374,13 @@ impl App {
             return Ok(());
         }
         if matches!(self.view, View::Results) {
-            if let Some((key, name)) = self.found.get(self.offset + (id - ROW) as usize).cloned() {
+            if let Some((key, name)) = self.found.get((id - ROW) as usize).cloned() {
                 self.go(View::Edit(key, name, true))
             }
         } else if matches!(self.view, View::Sets) {
             let Some(pair) = self
                 .pairs
-                .get(self.offset + ((id - ROW) / 3) as usize)
+                .get(((id - ROW) / 3) as usize)
                 .cloned()
             else {
                 return Ok(());
@@ -451,14 +460,14 @@ impl App {
                     run.cmd.release.store(false,SeqCst);
                     self.phone_blocked=false;
                     self.released=false;
-                    self.status="Checking iPhone playback…".into();
+                    self.status="Checking remote playback…".into();
                     if matches!(self.view,View::Phone){self.go(View::Home)}
                 }
             },
             RELEASE=>if let Some(run)=&self.runner{
                 if self.released||self.ready{
                     if self.released && self.phone_blocked {
-                        if !confirm("Use PC once?", "Pause phone media first. Connect without controlling the iPhone this time? Your phone priority setting will be kept.") {
+                        if !confirm("Use PC once?", "Connect directly without pausing the other device? Its audio may move to its speaker.") {
                             return Ok(());
                         }
                         run.cmd.direct_once.store(true,SeqCst);
@@ -479,23 +488,24 @@ impl App {
                 }
             },
             IMPORT if !self.busy()=>{
-                if confirm("Copy saved pairs?","Import hearing aids from OpenASHA 0.1.x? The original pairings, iPhone priority and startup settings will stay in place."){
+                if confirm("Copy saved pairs?","Import hearing aids from OpenASHA 0.1.x? The original pairings, remote and startup settings will stay in place."){
                     let count=store::import(&self.root)?;self.refresh()?;self.go(View::Sets);
                     self.info=match count{0=>"No new complete pairs to copy.".into(),1=>"Copied one saved pair.".into(),_=>format!("Copied {count} pairs.")};
                 }
             }
             SCAN if !self.busy()=>{self.go(View::New);self.found.clear();self.start(Job::Scan)?},
             ACCEPT if !self.busy()=>self.save_name()?,
-            PREV=>self.offset=self.offset.saturating_sub(SIZE),
-            NEXT=>self.offset+=SIZE,
-            AUTO|WAIT|MIN|CLOSE=>{
+            AUTO|WAIT|MIN|CLOSE|FOLLOW_AUDIO|REMOTE_PAUSE|DIRECT_WAIT=>{
                 let mut opt=self.options.clone();
                 match id{
                     AUTO if self.pair().is_some()=>{
                         opt.auto=if opt.auto==self.selected{String::new()}else{self.selected.clone()};
-                        if !opt.auto.is_empty(){self.info="This pair will connect next launch. Other Bluetooth devices will pause.".into()}
+                        if !opt.auto.is_empty(){self.info="Automatic connection enabled.".into()}
                     }
                     WAIT if !self.busy()=>opt.wait=!opt.wait,
+                    FOLLOW_AUDIO if !self.busy()=>opt.media_only=!opt.media_only,
+                    REMOTE_PAUSE if !self.busy() && self.phone_path().is_file()=>opt.pause_phone=!opt.pause_phone,
+                    DIRECT_WAIT if !self.busy() && !opt.wait && !opt.pause_phone=>opt.immediate=!opt.immediate,
                     MIN=>opt.tray=!opt.tray,CLOSE=>opt.exit=!opt.exit,_=>return Ok(())
                 }
                 opt.save(&self.root)?;self.options=opt;
@@ -515,16 +525,19 @@ impl App {
             FIND_PHONE if !self.busy()=>{
                 let path=self.phone_path();
                 if path.exists(){
-                    if confirm("Turn off iPhone priority?","OpenASHA will stop controlling iPhone playback. The phone stays paired in Windows."){
-                        std::fs::remove_file(path).map_err(|e|e.to_string())?;self.candidate=None
+                    if confirm("Forget remote?","This removes the saved media remote. Your hearing aids and Windows pairings stay saved."){
+                        let mut opt=self.options.clone();opt.pause_phone=false;opt.save(&self.root)?;self.options=opt;
+                        std::fs::remove_file(path).map_err(|e|e.to_string())?;self.remotes.clear();self.remote_name.clear()
                     }
-                }else{self.candidate=None;self.start(Job::FindPhone)?}
+                }else{self.remotes.clear();self.start(Job::FindPhone)?}
             }
-            PIN_PHONE if !self.busy()=>if let Some((id,name))=self.candidate.clone(){
-                if confirm("Enable iPhone priority?",&format!("Send Pause to {name} if it is playing, and allow OpenASHA to pause that phone when connecting?")){
-                    self.start(Job::Pin(id))?
+            REMOTE_ROW..=REMOTE_LAST if !self.busy() && matches!(self.view, View::Phone) && !self.phone_path().exists()=>{
+                if let Some((path,name)) = self.remotes.get((id-REMOTE_ROW) as usize).cloned() {
+                    if confirm("Enable remote?", &format!("Allow OpenASHA to pause media on {name} when connecting?")) {
+                        self.start(Job::Pin(path,name))?
+                    }
                 }
-            }
+            },
             RECOVERY=>self.go(View::Recovery),
             RESTORE if !self.busy()=>{
                 if confirm("Restore Windows Bluetooth?","Return the supported radio to its original Windows driver? Windows may ask for administrator approval. Pairings will stay saved."){
@@ -542,7 +555,7 @@ impl App {
                     self.start(Job::Uninstall)?
                 }
             }
-            ROW.. =>self.choose(id)?,
+            ROW..=9999 =>self.choose(id)?,
             _=>()
         }
         Ok(())
@@ -602,7 +615,8 @@ fn main() {
     let fallback = std::env::args_os().any(|s| s == "--xbox-signin");
     let mode = if fallback { unsafe { oa_startup(-1) } } else { 1 };
     // Task registration alone cannot start a disabled or different installation.
-    if mode > 0 && unsafe { oa_init(fallback as i32) } == 1 {
+    let html = include_bytes!("../../../build/native/fluent.html");
+    if mode > 0 && unsafe { oa_init(fallback as i32,html.as_ptr(),html.len() as i32) } == 1 {
         let tray = tray || mode == 2;
         App::new(root).run(tray, setup);
         unsafe { oa_destroy() }

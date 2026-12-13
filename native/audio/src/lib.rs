@@ -27,6 +27,7 @@ extern "C" {
     fn oa_start(ctx: *mut c_void) -> i32;
     fn oa_tag(ctx: *mut c_void) -> u64;
     fn oa_muted_player(ctx: *mut c_void) -> i32;
+    fn oa_app_audio(ctx: *mut c_void) -> i32;
     fn oa_drain(ctx: *mut c_void, due: i32) -> i32;
     fn oa_read(ctx: *mut c_void, block: *mut i16, dropped: *mut u32, gaps: *mut u32) -> i32;
     fn oa_recover(ctx: *mut c_void) -> i32;
@@ -402,6 +403,12 @@ impl Audio {
     pub fn muted_player(&self) -> bool {
         // SAFETY: the owning worker holds this live endpoint for the call.
         unsafe { oa_muted_player(self.host.0.as_ptr()) != 0 }
+    }
+
+    /// A second check for non-system audio before an automatic handoff.
+    pub fn app_audio(&self) -> bool {
+        // SAFETY: this worker owns the endpoint for the duration of the call.
+        unsafe { oa_app_audio(self.host.0.as_ptr()) != 0 }
     }
 
     /// Set true for single-aid recovery. Both channels receive the same downmix.

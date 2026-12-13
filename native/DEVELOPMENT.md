@@ -1,49 +1,69 @@
 # Developing OpenASHA Native
 
-The application runs as a standard user on Windows 11 x64. A small service brokers a temporary driver transition for one verified USB Bluetooth function. The client supports the existing installation of this service. No test signing or kernel driver project is required.
+The app runs as the signed-in user on Windows 11 x64. The dashboard and quick controls use Fluent UI React in WebView2. Rust owns playback, device records and source switching. The service manages a temporary driver change for one supported Bluetooth adapter. No custom kernel driver or test signing is required.
 
 ## Build
 
-Use an x64 Developer Command Prompt or PowerShell with Git, Visual Studio C++ x64 build tools, Windows SDK 10.0.28000.0, PowerShell 7 (`pwsh.exe`) and the stable Rust MSVC x64 toolchain on PATH. The reference build used Rust 1.100.1. The initial Cargo build needs crates.io access. Keep the lockfiles in source control.
-
-From the repository root run
+Follow the [toolchain instructions](../docs/build.md#build-requirements). From the root of the checkout, run the build in PowerShell.
 
 ~~~powershell
 .\native\build.cmd
+if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 ~~~
 
-The script selects Visual Studio with vswhere, builds the C service and static client library, sets up the Rust release profile, links the resource script, collects license notices and calls the C installer authoring tool. The resulting files are under `build\native`.
+[build.cmd](build.cmd) selects the x64 Visual Studio environment using `vswhere` and builds the C service and client library. [compile.ps1](compile.ps1) prepares the local dashboard, builds the Rust application with locked dependencies and runs [package.ps1](package.ps1). The package includes the C shell, C++ WebView2 host and static WebView2 loader in the main executable.
 
-| Output | Purpose |
+| Output under `build\native` | Purpose |
 | --- | --- |
-| `package\OpenASHA.exe` | Native dashboard, tray, audio worker and child speaker guard |
-| `package\OpenASHA.Radio.exe` | Privileged helper installation, recovery and service |
-| `OpenASHA-Native-x64.msi` | Per-user installer with a separate preview identity |
-| `OpenASHA-Native-x64.zip` | Portable distribution with the same executables and notices |
+| `fluent.html` | Generated local dashboard document embedded in the application |
+| `fluent-notices.txt` | Licence inputs for the bundled JavaScript |
+| `package\OpenASHA.exe` | Dashboard, tray controls, playback worker and speaker guard |
+| `package\OpenASHA.Radio.exe` | Service installation, maintenance and radio switching |
+| `OpenASHA-Native-x64.msi` | Per-user installer |
+| `OpenASHA-Native-x64.zip` | Portable distribution of the same five files |
 | `*.sha256` | File integrity checksums |
 
-Keep the package staging directory clean. Copy the five package files to a different folder before running a build. Running the app inside the staging directory can put personal records there. The packaging script rejects extra files and folders. It remaps local source paths before compiling. Package codes and archive timestamps vary between builds.
+Copy the five staged package files to a new writable directory before testing. Launching in `build\native\package` can place personal records in the staging directory. Packaging rejects extra files and folders. The build remaps source paths. Package codes and archive timestamps can vary.
 
-## Application structure
+## Dashboard
 
-- [app/src/main.rs](app/src/main.rs) owns the view, current action, profile selection and one-shot startup. It reads events on the Windows UI thread. Closing and stopping wait for radio cleanup.
-- [app/src/ui.rs](app/src/ui.rs) defines screen layout, navigation, spacing, type hierarchy and action labels. [app/shell.c](app/shell.c) owns Win32 windows, native controls, UI Automation roles, focus, DPI, colour selection, notification and input.
-- [app/src/store.rs](app/src/store.rs) keeps the format of the existing protected pair records. Import uses fresh destinations and never copies an old phone authorization or enables sign-in.
-- [app/src/worker.rs](app/src/worker.rs) coordinates setup, radio ownership, restoration, the 20 ms audio loop, single-ear recovery and idle behaviour. A heartbeat runs independently of transport waits.
-- [app/src/phone.rs](app/src/phone.rs) uses Windows media sessions and Apple Media Service for playback priority. The approved device is saved with user-scoped DPAPI. Windows Bluetooth must be active for a phone command.
-- [Transport](transport/README.md), [audio](audio/README.md), [service](service/README.md) and [installer](installer/README.md) describe the individual native components and their limits.
+[prepare.ps1](fluent/prepare.ps1) verifies the NuGet SDK digest and uses `npm ci --ignore-scripts`. [build.mjs](fluent/build.mjs) bundles [Fluent UI React](https://fluent2.microsoft.design/get-started/develop), CSS and application code into a document up to 2,000,000 bytes long. It computes a content security policy hash for the inline script and collects licences from the packages that contribute to the bundle. Keep [package.json](fluent/package.json), [package-lock.json](fluent/package-lock.json) and the [notices](../THIRD_PARTY_NOTICES.md) in sync.
+
+The [WebView2 host](app/fluent.cpp) creates a [dashboard and quick panel](fluent/main.jsx). The renderer receives display state from [ui.rs](app/src/ui.rs) and sends bounded action messages to the host. The [Rust app](app/src/main.rs) applies those actions. Keep protected records out of serialized state. Treat device names as untrusted text. Avoid remote content, host objects and direct service access from the renderer.
+
+[shell.c](app/shell.c) manages the Windows message loop and native windows. Keep [menu resources](app/app.rc), [commands](app/commands.h), Rust actions, React controls and [Explorer integration](app/desktop.h) consistent. The dashboard must be ready to accept Stop before automatic connection begins.
+
+## Audio and Bluetooth
+
+- [Profile storage](app/src/store.rs) uses the existing protected record format. Import copies complete pairs without overwriting existing matches or granting permission to control a remote.
+- The [worker](app/src/worker.rs) coordinates capture, acquisition, the 20 ms audio loop, one-ear recovery, release and restoration. Keep the service heartbeat independent of transport waits.
+- [Source switching](app/src/handoff.rs) separates sign-in, Connect, Windows media playback and sustained app sound. The Windows player watcher uses [system media sessions](https://learn.microsoft.com/en-us/uwp/api/windows.media.control.globalsystemmediatransportcontrolssessionmanager). Loss of both links can trigger release. It cannot identify another source.
+- [Media control](app/src/phone.rs) accepts one approved Windows Bluetooth device. It uses [Apple Media Service](https://developer.apple.com/library/archive/documentation/CoreBluetooth/Reference/AppleMediaService_Reference/Specification/Specification.html) or the experimental [GMCS client](app/src/gmcs.rs). The selected identity is protected with current-user DPAPI. Remote access requires Windows Bluetooth before the worker takes the adapter.
+- Direct playback bypasses both remote services. The [ASHA control point](https://source.android.com/docs/core/connect/bluetooth/asha) sends Start after channel setup. An L2CAP refusal occurs before Start. Battery data conveys no routing information. MFi Audio Handoff would require separate evidence of a supported host interface and access to the applicable [MFi specifications](https://mfi.apple.com/en/how-it-works.html).
+
+See the [architecture](../docs/architecture.md), [transport](transport/README.md), [audio engine](audio/README.md), [service](service/README.md) and [installer](installer/README.md) for component details.
 
 ## Interaction conventions
 
-Keep Ctrl+1, Ctrl+2 and Ctrl+3 mapped to Playback, Hearing aids and Settings. The menu bar is the primary navigation surface. Use one primary action for the current step. Display state in words and colour. Keep [menu resources](app/app.rc), [command identifiers](app/commands.h), Rust actions and the [Explorer integration](app/desktop.h) in sync. A missing battery is unknown and should never read 0%. Maintain a minimum 40-unit target for primary buttons. Retain keyboard access to the same controls as touch. Keep destructive actions separate from selection and ask for confirmation with the chosen name. Only explicit user actions can start enrollment, delete protected records, enable phone control or install a service.
+Keep Ctrl+1, Ctrl+2 and Ctrl+3 mapped to Playback, Hearing aids and Settings. Expose status in words and colour. An unknown battery reading should display a dash. Keep one primary action per step and provide keyboard equivalents for touch actions. Separate destructive actions from selection and show the chosen name in confirmations. Enrollment, deleting records, enabling remote control and service installation require explicit user actions.
 
 ## Verification
 
-1. Use a new output folder without a profile. Confirm neither launch nor Add hearing aids touches Bluetooth. Check empty and incomplete profiles, single-instance activation and setup launch. Repeated window activation must not trigger playback.
-2. Verify dark, light and high contrast using an appropriate test account. Inspect display scaling, Tab order, Back, Escape, text entry, tray activation and gamepad actions. Exercise sign-in options in a disposable account.
-3. Run **Help → Setup and recovery → Run checks**. Stop there unless a hardware test is authorized. Keep a wired or built-in control available and pause private audio.
-4. With authorization, use a saved set and connect. Inspect each side’s battery and RSSI. After starting low-level media, check **View → Device details**. Compare sent frames, frames carrying audio, credit misses, input and output sample peaks, timing and discontinuities. Values describe the latest link in this app session. Submission to the USB controller cannot prove acoustic output. Get separate confirmation from the listener.
-5. Pause the media and wait for ASHA Stop after eight seconds of silence. Resume and check both channels. Use Stop and confirm the original driver and previous speaker mute state. Test reconnection, phone arbitration, long playback and interrupted-session recovery separately.
-6. Run the [MSI preflight](installer/README.md#release-checks). Inspect the MSI database, embedded cabinet and ZIP allowlist. Compare checksums with the staged files. Test installation, maintenance and removal on a separate Windows machine before promoting a preview.
+### Without a radio switch
 
-Report unexpected behaviour without keys, pairing files, device identifiers, private media or raw Bluetooth traces. Follow the project [security policy](../SECURITY.md).
+1. Launch a copy in an empty writable folder with `--setup`. Check a second launch, opening and dismissing **Add hearing aids**, and the empty profile. Window activation must not trigger a scan or playback.
+2. Check light, dark and high contrast themes, scaling, touch, Tab order, keyboard shortcuts, screen-reader names and focus after navigation. Verify tray, quick controls and taskbar commands. Use a disposable Windows account for sign-in tests.
+3. Exercise direct mode with and without a saved remote. Include a short alert, a continuing game and a fresh Windows Play event. For simulated remote tests, cover unsupported Pause, timeouts, missing confirmation and renewed remote playback. Never send a Play command as a fallback.
+4. Run **Help → Setup and recovery → Run checks**. Stop here unless the listener has agreed to interrupt Bluetooth.
+5. Run the [MSI preflight](installer/README.md#release-checks). Inspect the database, cabinet and ZIP contents. Compare every file with staging and verify the checksums. Exercise installation, repair and removal separately in an isolated Windows environment.
+
+### With the listener's agreement
+
+Keep a wired or built-in control available. Pause private media. Pairing a new set and playing audio each need the listener's agreement.
+
+1. Connect a saved set and inspect both battery readings and signal levels. Start familiar media at low volume. Check each ear with the listener and record the delivery counters in **View → Device details** separately.
+2. Pause playback for eight seconds and check that the stream stops. Resume and verify both channels. Test **Release audio**, **Resume on PC** and **Stop** separately. Confirm that Stop restores the original radio driver and speaker mute state.
+3. For source switching, record the mode, which player started first, whether the previous source paused and when the listener heard the new sound. Keep host timing and reported listening delay separate. Test each remote service independently.
+4. Record long playback, sign-in, one-ear recovery and interrupted-session restoration as separate trials. List untested paths in the [validation record](VALIDATION.md).
+
+Keep keys, pairing records, addresses, raw traces and private media out of issues and pull requests. Follow the [security policy](../SECURITY.md).

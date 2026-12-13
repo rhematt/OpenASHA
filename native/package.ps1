@@ -21,6 +21,9 @@ try {
         [void]$notices.AppendLine([IO.File]::ReadAllText((Resolve-Path -LiteralPath $path).Path))
     }
     Add-LicenseText 'OpenASHA icon' 'assets\NOTICE.md'
+    Add-LicenseText 'Fluent interface dependencies' 'build\native\fluent-notices.txt'
+    Add-LicenseText 'Microsoft WebView2 SDK' 'build\webview2\LICENSE.txt'
+    Add-LicenseText 'Microsoft WebView2 notices' 'build\webview2\NOTICE.txt'
     Add-LicenseText 'Google Material Symbols' 'assets\Material-Symbols-LICENSE.txt'
     Add-LicenseText 'Sippy G.722 encoder' 'native\audio\vendor\libg722\LICENSE'
     foreach ($dep in $deps) {

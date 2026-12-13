@@ -24,24 +24,19 @@
 #include <wctype.h>
 #include "commands.h"
 
-enum { LABEL, CARD, BUTTON, CHECK, SLIDE, NAMEBOX, BATTERY, METER, DOT, GLYPH };
 enum { TEXT, MUTED, BRAND, OK, WARN, BAD, BG, PANEL, LINE, ONBRAND, SOFT, HOVER, ONWARN };
 enum { CLICK=WM_APP+7, TRAY=WM_APP+8, ACTIVATE=WM_APP+9 };
 enum { TICK=0, CLOSE_APP=1, EXIT_APP, ESCAPE, REDRAW, ENDING };
-typedef struct {
-    int id,kind,x,y,w,h,style,value,enabled;
-    WCHAR text[520];
-    HWND hwnd;
-    RECT placed;
-    BOOL positioned;
-} Item;
-typedef struct {
-    HWND hwnd;
-    int dpi,scroll,total,width,n,old,focus,layout,offset,inset;
-    HFONT fonts[7]; HBRUSH brush;
-    Item controls[320];
-} Page;
-static Page mainPage, quick, *page;
+typedef struct { HWND hwnd; int dpi; HFONT fonts[7]; HBRUSH brush; } Page;
+static Page mainPage,quick;
+static BOOL editing;
+int oa_web_start(HWND, HWND, const char*, int);
+void oa_web_resize(HWND);
+void oa_web_focus(HWND);
+void oa_web_action(int);
+void oa_web_state(const WCHAR*);
+void oa_web_stop(void);
+void oa_render(const WCHAR* json,int edit){editing=edit; oa_web_state(json);}
 static COLORREF colors[13];
 static BOOL dark,highContrast,hideMin,modal;
 static UINT reborn;
@@ -50,15 +45,6 @@ static HINSTANCE instance;
 static int currentLamp=-1;
 static HANDLE singleton;
 static int scaled(Page *p,int n){return MulDiv(n,p->dpi,96);}
-static RECT bounds(Page *p,Item *i){
-    RECT r={scaled(p,i->x),scaled(p,i->y-p->scroll),scaled(p,i->x+i->w),scaled(p,i->y+i->h-p->scroll)};
-    if(p==&mainPage && p->layout){
-        r.top+=p->inset;r.bottom+=p->inset;
-        r.left=p->offset+MulDiv(i->x,p->layout,p->width);
-        r.right=i->kind==DOT ? r.left+scaled(p,i->w) : p->offset+MulDiv(i->x+i->w,p->layout,p->width);
-    }
-    return r;
-}
 static double linearChannel(int component){
     double s=component/255.0;
     return s<=0.04045?s/12.92:pow((s+0.055)/1.055,2.4);
@@ -117,174 +103,38 @@ static void textout(Page *p,HDC dc,RECT r,int font,int color,UINT flags,LPCWSTR 
     DrawText(dc,text,-1,&r,flags|DT_NOPREFIX|DT_END_ELLIPSIS);
     SelectObject(dc,old);
 }
-static void paint(Page *p){
-    PAINTSTRUCT ps;
-    HDC dest=BeginPaint(p->hwnd,&ps);
-    RECT all; GetClientRect(p->hwnd,&all);
-    HDC dc=CreateCompatibleDC(dest);
-    HBITMAP bitmap=CreateCompatibleBitmap(dest,all.right,all.bottom),old=SelectObject(dc,bitmap);
-    box(dc,all,0,BG,BG);
-    for(int k=0;k<p->n;k++){
-        Item *i=&p->controls[k];RECT r=bounds(p,i);
-        if(r.bottom<0||r.top>all.bottom)continue;
-        int unit=scaled(p,1),value=i->value;
-        switch(i->kind){
-        case CARD:box(dc,r,scaled(p,20),i->style,i->style==PANEL?LINE:i->style);break;
-        case BATTERY:{
-            int c=value<0?MUTED:value<=10?BAD:value<=20?WARN:OK;
-            int gap=scaled(p,2);
-            r.right-=scaled(p,4);
-            RECT end={r.right+unit,r.top+scaled(p,5),r.right+scaled(p,4),r.bottom-scaled(p,5)};
-            box(dc,end,unit,c,c);
-            box(dc,r,scaled(p,6),PANEL,c); InflateRect(&r,-gap,-gap);
-            int width=r.right-r.left;
-            for(int j=0;j<10;j++){
-                RECT b={r.left+j*width/10,r.top,r.left+(j+1)*width/10-unit,r.bottom};
-                int fill=(j*10<value)?c:LINE;box(dc,b,0,fill,fill);
-            }
-        }break;
-        case METER:
-            box(dc,r,scaled(p,4),LINE,LINE);
-            if(value>0){r.right=r.left+(r.right-r.left)*value/100;box(dc,r,scaled(p,4),BRAND,BRAND);}
-            break;
-        case DOT:box(dc,r,scaled(p,i->w),i->style,i->style);break;
-        default:break;
-        }
-    }
-    BitBlt(dest,0,0,all.right,all.bottom,dc,0,0,SRCCOPY);
-    SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);EndPaint(p->hwnd,&ps);
-}
-static void owner(Page *p,DRAWITEMSTRUCT *d){
-    Item *i=(Item *)GetWindowLongPtr(d->hwndItem,GWLP_USERDATA); if(!i)return;
-    RECT r=d->rcItem;
-    HDC dc=d->hDC;
-    if(i->kind==LABEL||i->kind==GLYPH){
-        int font=i->style%10,fg=(i->style/10)%10,back=i->style/100;
-        box(dc,r,0,back,back);
-        UINT mode=i->value==3?DT_WORDBREAK:DT_SINGLELINE|DT_VCENTER;
-        if(i->value==1)mode|=DT_RIGHT;
-        if(i->value==2)mode|=DT_CENTER;
-        textout(p,dc,r,font,fg,mode,i->text);return;
-    }
-    BOOL hover=!!(d->itemState&ODS_HOTLIGHT),down=!!(d->itemState&ODS_SELECTED);
-    BOOL active=i->enabled!=0;
-    int bg=i->style==1?BRAND:i->style==2?SOFT:i->style==3?BAD:dark && i->value?SOFT:PANEL;
-    int fg=i->style==1?ONBRAND:i->style==2?BRAND:i->style==3?ONWARN:TEXT;
-    int border=i->style==0?LINE:bg;
-    if(i->kind==CHECK){
-        box(dc,r,0,PANEL,PANEL);
-        int a=scaled(p,20),y=(r.bottom-a)/2;
-        RECT square={0,y,a,y+a};
-        int fill=i->value?(active?BRAND:MUTED):PANEL;
-        box(dc,square,scaled(p,6),fill,i->value?fill:MUTED);
-        if(i->value)textout(p,dc,square,5,ONBRAND,DT_SINGLELINE|DT_CENTER|DT_VCENTER,L"\xE73E");
-        r.left+=scaled(p,30);textout(p,dc,r,0,active?TEXT:MUTED,DT_SINGLELINE|DT_VCENTER,i->text);
-    }else{
-        int back=i->value?PANEL:BG;box(dc,r,0,back,back);
-        if(!active){bg=BG;fg=MUTED;border=LINE;}
-        else if((down||hover) && i->style==0){bg=HOVER;border=BRAND;}
-        else if(down){border=TEXT;OffsetRect(&r,0,1);}
-        if(i->style==2 && highContrast){bg=BRAND;fg=ONBRAND;border=bg;}
-        box(dc,r,scaled(p,9),bg,border);
-        if(i->style==2 && active){
-            RECT marker={r.right/2-scaled(p,16),r.bottom-scaled(p,4),r.right/2+scaled(p,16),r.bottom};
-            box(dc,marker,scaled(p,4),fg,fg);
-        }
-        InflateRect(&r,-scaled(p,6),0);
-        int font=i->style==1||i->style==2?2:0;
-        const WCHAR *icon=NULL;
-        switch(i->id){
-        case 11:if(!wcscmp(i->text,L"Hearing aids"))icon=L"\xf270";break;
-        case 12:if(!wcscmp(i->text,L"Settings"))icon=L"\xe713";break;
-        case 16:icon=i->text[0]==L'M'?L"\xe74f":NULL;break;
-        case 21:icon=L"\xe710";break;
-        case 36:icon=L"\xe90f";break;
-        case 35:icon=L"\xe8ea";break;
-        case 25:icon=L"\xe8c8";break;
-        }
-        if(icon){
-            SIZE size={0};HFONT old=SelectObject(dc,p->fonts[font]);
-            GetTextExtentPoint32(dc,i->text,lstrlen(i->text),&size);
-            SelectObject(dc,old);
-            int step=scaled(p,25);
-            if(size.cx+step<r.right-r.left){
-                RECT a=r;a.left+=(r.right-r.left-size.cx-step)/2;a.right=a.left+scaled(p,18);
-                textout(p,dc,a,5,fg,DT_SINGLELINE|DT_CENTER|DT_VCENTER,icon);
-                r.left+=step;
-            }
-        }
-        textout(p,dc,r,font,fg,DT_SINGLELINE|DT_CENTER|DT_VCENTER,i->text);
-    }
-    if((d->itemState&ODS_FOCUS) && !(d->itemState&ODS_NOFOCUSRECT)){r=d->rcItem;InflateRect(&r,-3,-3);DrawFocusRect(dc,&r);}
-}
-// Keep the native STATIC and checkbox roles and state for UI Automation.
-// Only override painting. Focus, keyboard, mouse and check state stay native.
-static LRESULT CALLBACK skin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR context){
-    if(msg==WM_PAINT || msg==WM_PRINTCLIENT){
-        PAINTSTRUCT ps; DRAWITEMSTRUCT draw={0};
-        draw.hwndItem=hwnd;draw.hDC=msg==WM_PAINT?BeginPaint(hwnd,&ps):(HDC)w;
-        if(GetFocus()==hwnd)draw.itemState|=ODS_FOCUS;
-        GetClientRect(hwnd,&draw.rcItem);
-        owner((Page*)context,&draw);
-        if(msg==WM_PAINT)EndPaint(hwnd,&ps);
-        return 0;
-    }
-    if(msg==WM_ERASEBKGND)return 1;
-    if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,skin,id);
-    return DefSubclassProc(hwnd,msg,w,l);
-}
 #include "desktop.h"
+// WebView2 consumes key messages in its own process. Reuse the same resource
+// table as TranslateAccelerator and dispatch asynchronously to the owner.
+int oa_accelerator(UINT key,int repeated){
+    ACCEL entries[32];
+    int count=CopyAcceleratorTable(keys,entries,ARRAYSIZE(entries));
+    BYTE modifiers=(GetKeyState(VK_CONTROL)<0?FCONTROL:0) |
+        (GetKeyState(VK_SHIFT)<0?FSHIFT:0) | (GetKeyState(VK_MENU)<0?FALT:0);
+    if(modal||menuTracking||GetForegroundWindow()!=mainPage.hwnd)return 0;
+    for(int i=0;i<count;i++){
+        if(entries[i].key==key && (entries[i].fVirt&(FCONTROL|FSHIFT|FALT))==modifiers){
+            if(!repeated)PostMessage(mainPage.hwnd,WM_COMMAND,MAKEWPARAM(entries[i].cmd,1),0);
+            return 1;
+        }
+    }
+    return 0;
+}
 static void showMain(void){
     ShowWindow(quick.hwnd,SW_HIDE);
     ShowWindow(mainPage.hwnd,IsIconic(mainPage.hwnd)?SW_RESTORE:SW_SHOW);
-    SetForegroundWindow(mainPage.hwnd);
+    SetForegroundWindow(mainPage.hwnd);oa_web_focus(mainPage.hwnd);
 }
 static void showQuick(void){
     if(IsWindowVisible(quick.hwnd)){ ShowWindow(quick.hwnd,SW_HIDE);return; }
     POINT pos=anchor();
     MONITORINFO mon={sizeof(mon)};GetMonitorInfo(MonitorFromPoint(pos,MONITOR_DEFAULTTONEAREST),&mon);
     RECT a=mon.rcWork;
-    int w=scaled(&quick,368),h=scaled(&quick,quick.total);
+    int w=scaled(&quick,386),h=min(a.bottom-a.top,scaled(&quick,362));
     int x=max(a.left,min(a.right-w-10,pos.x-w/2)),y=max(a.top,min(a.bottom-h-10,pos.y-h-8));
     SetWindowPos(quick.hwnd,HWND_TOPMOST,x,y,w,h,SWP_SHOWWINDOW);
     SetForegroundWindow(quick.hwnd);
-    SetFocus(GetDlgItem(quick.hwnd,CMD_MUTE));
-}
-static void reposition(Page *p){
-    RECT client; GetClientRect(p->hwnd,&client);
-    if(client.right<=0||client.bottom<=0||IsIconic(p->hwnd))return;
-    BOOL moved=FALSE;
-    if(p==&mainPage){
-        int height=MulDiv(client.bottom,96,p->dpi);
-        p->scroll=min(max(p->scroll,0),max(0,p->total-height));
-        SCROLLINFO si={sizeof(si),SIF_PAGE|SIF_RANGE|SIF_POS,0,p->total-1,(UINT)height,p->scroll,0};
-        SetScrollInfo(p->hwnd,SB_VERT,&si,TRUE);
-        GetClientRect(p->hwnd,&client);
-        p->layout=min(client.right,scaled(p,740));p->offset=(client.right-p->layout)/2;
-        p->inset=max(0,(client.bottom-scaled(p,p->total))/2);
-    }
-    for(int k=0;k<p->n;k++){
-        Item *i=&p->controls[k];if(!i->hwnd)continue;
-        RECT r=bounds(p,i);
-        if(i->positioned && EqualRect(&r,&i->placed))continue;
-        // On maximize, the new location may still contain pixels from a
-        // different label. Never copy them into an owner-painted child.
-        i->positioned=SetWindowPos(i->hwnd,NULL,r.left,r.top,r.right-r.left,r.bottom-r.top,
-            SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOCOPYBITS);
-        i->placed=r;
-        moved=TRUE;
-    }
-    // WS_CLIPCHILDREN excludes the child surfaces from a parent repaint.
-    // Redraw them on reflow, but not on every level-meter sample.
-    RedrawWindow(p->hwnd,NULL,NULL,RDW_INVALIDATE|(moved?RDW_ALLCHILDREN:RDW_NOCHILDREN));
-}
-static void ensureFocus(Page *p){
-    HWND child=GetFocus();if(!child||GetParent(child)!=p->hwnd)return;
-    Item *i=(Item*)GetWindowLongPtr(child,GWLP_USERDATA);
-    RECT r;GetClientRect(p->hwnd,&r);int height=MulDiv(r.bottom,96,p->dpi);
-    if(!i)return;
-    if(i->y<p->scroll){p->scroll=i->y-8;reposition(p);}
-    else if(i->y+i->h>p->scroll+height){p->scroll=i->y+i->h-height+8;reposition(p);}
+    oa_web_focus(quick.hwnd);
 }
 static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
     Page *p=(Page*)GetWindowLongPtr(hwnd,GWLP_USERDATA);
@@ -303,7 +153,7 @@ static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
         break;
     case WM_DRAWITEM:
         if(((DRAWITEMSTRUCT*)l)->CtlType==ODT_MENU)return paintHeading((DRAWITEMSTRUCT*)l);
-        owner(p,(DRAWITEMSTRUCT*)l);return TRUE;
+        break;
     case WM_MENUCHAR:
         if(barBrush && (HMENU)l==GetMenu(hwnd)){
             for(UINT n=0;n<ARRAYSIZE(headings);n++)
@@ -317,7 +167,8 @@ static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
             }
         }
         break;
-    case WM_PAINT:paint(p);return 0;
+    case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(hwnd,&ps);FillRect(dc,&ps.rcPaint,p->brush?p->brush:GetSysColorBrush(COLOR_WINDOW));EndPaint(hwnd,&ps);return 0;}
+    case WM_SHOWWINDOW:oa_web_resize(hwnd);break;
     case WM_ERASEBKGND:return 1;
     case WM_CTLCOLORSTATIC:case WM_CTLCOLOREDIT:{
         SetBkColor((HDC)w,colors[PANEL]);SetTextColor((HDC)w,colors[TEXT]);return (LRESULT)p->brush;
@@ -351,23 +202,13 @@ static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
         }
         break;
     case WM_SIZE:
+        oa_web_resize(hwnd);
         if(w==SIZE_MINIMIZED && p==&mainPage&&hideMin&&registered)ShowWindow(hwnd,SW_HIDE);
         else if(w!=SIZE_MINIMIZED&&p->dpi){
             RedrawWindow(hwnd,NULL,NULL,RDW_INVALIDATE|RDW_ALLCHILDREN);
             PostMessage(hwnd,CLICK,REDRAW,0);
         }
         break;
-    case WM_MOUSEWHEEL:if(p==&mainPage){p->scroll-=GET_WHEEL_DELTA_WPARAM(w)/WHEEL_DELTA*52;reposition(p);}return 0;
-    case WM_VSCROLL:if(p==&mainPage){
-        switch(LOWORD(w)){
-        case SB_THUMBTRACK:case SB_THUMBPOSITION:p->scroll=HIWORD(w);break;
-        case SB_LINEUP:p->scroll-=24;break;case SB_LINEDOWN:p->scroll+=24;break;
-        case SB_PAGEUP:p->scroll-=220;break;case SB_PAGEDOWN:p->scroll+=220;break;
-        }
-        reposition(p);
-    }return 0;
-    case WM_HSCROLL:
-        if(l)PostMessage(hwnd,CLICK,GetDlgCtrlID((HWND)l),SendMessage((HWND)l,TBM_GETPOS,0,0));return 0;
     case WM_ENTERMENULOOP:menuTracking=TRUE;break;
     case WM_EXITMENULOOP:
         if(openPopup)popupStyle(openPopup,FALSE);
@@ -400,7 +241,7 @@ static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
     return DefWindowProc(hwnd,msg,w,l);
 }
 static BOOL initPage(Page *p,int width,int height,DWORD style,DWORD ex){
-    p->dpi=GetDpiForSystem(); p->width=width;
+    p->dpi=GetDpiForSystem();
     RECT client={0,0,scaled(p,width),scaled(p,height)},work;
     HMENU menu=p==&mainPage?LoadMenu(instance,MAKEINTRESOURCE(ID_MAIN)):NULL;
     if(p==&mainPage && !menu)return FALSE;
@@ -426,7 +267,7 @@ int oa_user_sid(WCHAR *buf,UINT cap){
     }
     CloseHandle(token);return len;
 }
-int oa_init(int quietDuplicate){
+int oa_init(int quietDuplicate,const char *html,int bytes){
     instance=GetModuleHandle(NULL);
     singleton=CreateMutex(NULL,FALSE,L"Local\\OpenASHA-Native-UI");
     if(!singleton)return -1;
@@ -446,9 +287,14 @@ int oa_init(int quietDuplicate){
     wc.hInstance=instance;wc.lpfnWndProc=proc;wc.hCursor=LoadCursor(NULL,IDC_ARROW);
     wc.hIcon=LoadIcon(instance,MAKEINTRESOURCE(101));wc.lpszClassName=L"OpenASHA.Native.Window";
     if(!RegisterClassEx(&wc))return -1;
-    if(!initPage(&mainPage,552,468,WS_OVERLAPPEDWINDOW|WS_VSCROLL,WS_EX_APPWINDOW))return -1;
-    if(!initPage(&quick,368,340,WS_POPUP,WS_EX_TOOLWINDOW|WS_EX_TOPMOST))return -1;
+    if(!initPage(&mainPage,608,514,WS_OVERLAPPEDWINDOW,WS_EX_APPWINDOW))return -1;
+    if(!initPage(&quick,386,362,WS_POPUP,WS_EX_TOOLWINDOW|WS_EX_TOPMOST))return -1;
     styleBar(mainPage.hwnd);
+    if(!oa_web_start(mainPage.hwnd,quick.hwnd,html,bytes)){
+        oa_web_stop();
+        MessageBox(NULL,L"OpenASHA could not load its interface. Check Microsoft Edge WebView2 Runtime.",L"OpenASHA",MB_ICONERROR);
+        return -1;
+    }
     tray.cbSize=sizeof(tray);tray.hWnd=mainPage.hwnd;tray.uID=1;
     tray.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP|NIF_SHOWTIP;tray.uCallbackMessage=TRAY;
     SetTimer(mainPage.hwnd,1,45,NULL);
@@ -462,6 +308,7 @@ void oa_display(int mode){
 }
 void oa_destroy(void){
     KillTimer(mainPage.hwnd,1);
+    oa_web_stop();
     if(registered)Shell_NotifyIcon(NIM_DELETE,&tray);
     releaseTaskbar();releaseIcons();
     if(tray.hIcon)DestroyIcon(tray.hIcon);
@@ -470,55 +317,6 @@ void oa_destroy(void){
     if(barFont)DeleteObject(barFont);
     CloseHandle(singleton);
 }
-void oa_begin(int isquick,int reset){
-    page=isquick?&quick:&mainPage;
-    page->old=page->n;page->n=0;
-    if(reset)page->scroll=0;
-    page->focus=reset;
-}
-void oa_item(int id,int kind,int x,int y,int w,int h,int style,int value,int enabled,LPCWSTR text){
-    Page *p=page;if(p->n>=320)return;
-    int k=p->n++;
-    Item *i=&p->controls[k];
-    BOOL same=k<p->old && i->id==id && i->kind==kind;
-    if(!same&&i->hwnd){DestroyWindow(i->hwnd);i->hwnd=NULL;}
-    BOOL changed=!same || wcscmp(i->text,text)!=0 || i->style!=style || i->value!=value || i->enabled!=enabled;
-    i->id=id;i->kind=kind;i->x=x;i->y=y;i->w=w;i->h=h;i->style=style;i->value=value;i->enabled=enabled;
-    StringCchCopyNW(i->text,520,text,519);
-    if(kind==CARD||kind==BATTERY||kind==METER||kind==DOT)return;
-    if(!i->hwnd){
-        LPCWSTR type=L"BUTTON";DWORD flags=WS_CHILD|WS_TABSTOP|BS_OWNERDRAW,ex=0;
-        if(kind==NAMEBOX){type=L"EDIT";flags=WS_CHILD|WS_TABSTOP|ES_AUTOHSCROLL;ex=WS_EX_CLIENTEDGE;}
-        if(kind==SLIDE){type=TRACKBAR_CLASS;flags=WS_CHILD|WS_TABSTOP|TBS_NOTICKS|TBS_TRANSPARENTBKGND;}
-        if(kind==LABEL||kind==GLYPH){type=L"STATIC";flags=WS_CHILD|SS_LEFT|SS_NOPREFIX;}
-        if(kind==CHECK)flags=WS_CHILD|WS_TABSTOP|BS_AUTOCHECKBOX;
-        i->positioned=FALSE;
-        i->hwnd=CreateWindowEx(ex,type,text,flags|WS_CLIPSIBLINGS,0,0,0,0,p->hwnd,(HMENU)(INT_PTR)id,instance,NULL);
-        if(!i->hwnd)return;
-        SetWindowLongPtr(i->hwnd,GWLP_USERDATA,(LONG_PTR)i);
-        if(kind==LABEL||kind==GLYPH||kind==CHECK)SetWindowSubclass(i->hwnd,skin,1,(DWORD_PTR)p);
-        if(kind==SLIDE)SendMessage(i->hwnd,TBM_SETRANGE,FALSE,MAKELPARAM(0,100));
-        if(kind==NAMEBOX)SendMessage(i->hwnd,EM_SETLIMITTEXT,40,0);
-    }else if(changed && kind!=NAMEBOX)SetWindowText(i->hwnd,text);
-    if(kind==SLIDE && SendMessage(i->hwnd,TBM_GETPOS,0,0)!=value)SendMessage(i->hwnd,TBM_SETPOS,TRUE,value);
-    if(kind==CHECK&&SendMessage(i->hwnd,BM_GETCHECK,0,0)!=(LRESULT)value)SendMessage(i->hwnd,BM_SETCHECK,value?BST_CHECKED:BST_UNCHECKED,0);
-    if(kind==NAMEBOX||kind==SLIDE)SendMessage(i->hwnd,WM_SETFONT,(WPARAM)p->fonts[0],FALSE);
-    if(IsWindowEnabled(i->hwnd)!=enabled)EnableWindow(i->hwnd,enabled);
-    if(changed||p->focus)InvalidateRect(i->hwnd,NULL,FALSE);
-}
-void oa_end(int height){
-    Page *p=page;p->total=height;
-    for(int k=p->n;k<p->old;k++){
-        Item *i=&p->controls[k];if(i->hwnd)DestroyWindow(i->hwnd);ZeroMemory(i,sizeof(Item));
-    }
-    reposition(p);
-    if(p->focus&&GetForegroundWindow()==p->hwnd){
-        HWND target=GetDlgItem(p->hwnd,p->focus);
-        if(!target || !IsWindowEnabled(target))target=GetNextDlgTabItem(p->hwnd,NULL,FALSE);
-        if(target)SetFocus(target);
-    }
-}
-void oa_name(int id,WCHAR *out){GetDlgItemText(mainPage.hwnd,id,out,41);}
 int oa_confirm(LPCWSTR title,LPCWSTR text){
     modal=TRUE;
     int answer=MessageBox(mainPage.hwnd,text,title,MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2);
@@ -531,16 +329,8 @@ static void gamepad(void){
     if(XInputGetState(0,&state)!=ERROR_SUCCESS){next=GetTickCount64()+2000;return;}
     WORD buttons=state.Gamepad.wButtons,now=buttons&~previous;previous=buttons;
     if(!now)return;
-    HWND focus=GetFocus();
-    if(now&(XINPUT_GAMEPAD_DPAD_UP|XINPUT_GAMEPAD_DPAD_DOWN)){
-        SetFocus(GetNextDlgTabItem(mainPage.hwnd,focus,!!(now&XINPUT_GAMEPAD_DPAD_UP)));ensureFocus(&mainPage);
-    }else if(now & XINPUT_GAMEPAD_B)PostMessage(mainPage.hwnd,CLICK,ESCAPE,0);
-    else if(focus && GetParent(focus)==mainPage.hwnd){
-        Item *i=(Item*)GetWindowLongPtr(focus,GWLP_USERDATA);
-        if(i&&i->kind==SLIDE && (now&(XINPUT_GAMEPAD_DPAD_LEFT|XINPUT_GAMEPAD_DPAD_RIGHT)))
-            PostMessage(mainPage.hwnd,CLICK,i->id,min(100,max(0,i->value+((now&XINPUT_GAMEPAD_DPAD_LEFT)?-2:2))));
-        else if(i && (now&XINPUT_GAMEPAD_A) && (i->kind==BUTTON||i->kind==CHECK))SendMessage(focus,BM_CLICK,0,0);
-    }
+    if(now & XINPUT_GAMEPAD_B)PostMessage(mainPage.hwnd,CLICK,ESCAPE,0);
+    else oa_web_action(now);
 }
 int oa_wait(int *value){
     MSG m;
@@ -550,31 +340,6 @@ int oa_wait(int *value){
         HWND active=GetForegroundWindow();
         if(active==mainPage.hwnd||active==quick.hwnd){
             if(active==mainPage.hwnd && TranslateAccelerator(mainPage.hwnd,keys,&m))continue;
-            if(m.message==WM_KEYDOWN && m.wParam=='A' && (GetKeyState(VK_CONTROL)&0x8000)
-                && active==mainPage.hwnd && GetFocus() && GetFocus()==editField()){
-                menuAction(CMD_SELECT);continue;
-            }
-            if((m.message==WM_KEYDOWN || m.message==WM_SYSKEYDOWN) && (m.wParam==VK_APPS ||
-                    (m.wParam==VK_F10 && (GetKeyState(VK_SHIFT)&0x8000)))){
-                HWND focus=GetFocus();Item *i=NULL;
-                if(focus && GetParent(focus)==active)i=(Item*)GetWindowLongPtr(focus,GWLP_USERDATA);
-                if(!i||i->kind!=NAMEBOX){
-                    RECT r;GetWindowRect(focus?focus:active,&r);
-                    POINT point={r.left,r.bottom};showMenu(point,FALSE);continue;
-                }
-            }
-            if(m.message==WM_KEYDOWN&&m.wParam==VK_ESCAPE){
-                if(active==quick.hwnd){ShowWindow(quick.hwnd,SW_HIDE);if(registered)Shell_NotifyIcon(NIM_SETFOCUS,&tray);continue;}
-                return ESCAPE;
-            }
-            if(m.message==WM_KEYDOWN&&m.wParam==VK_RETURN){
-                HWND ctrl=GetFocus();
-                if(ctrl&&GetParent(ctrl)==active){
-                    Item *i=(Item*)GetWindowLongPtr(ctrl,GWLP_USERDATA);
-                    if(i && (i->kind==BUTTON||i->kind==CHECK)){SendMessage(ctrl,BM_CLICK,0,0);continue;}
-                }
-            }
-            if(IsDialogMessage(active,&m)){ensureFocus(active==mainPage.hwnd?&mainPage:&quick);continue;}
         }
         TranslateMessage(&m);DispatchMessage(&m);
     }

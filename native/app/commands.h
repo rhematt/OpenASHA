@@ -18,7 +18,7 @@
 #define CMD_NAME 24
 #define CMD_IMPORT 25
 #define CMD_STARTUP 34
-#define CMD_IPHONE 35
+#define CMD_SOURCES 35
 #define CMD_SETUP 36
 #define CMD_QUICK 45
 #define CMD_TASKBAR 46

@@ -1,5 +1,37 @@
 # Native preview validation
 
+## 0.2.7 preview 1 (unstable)
+
+On Windows 11 x64, 46 isolated Rust checks passed. These covered direct startup with no saved remote, stale controls, delayed playback changes, Apple Media Service events and Generic Media Control Service (GMCS) states, opcodes and acknowledgements. The GMCS checks used synthetic values.
+
+A headless renderer exercised 40 screen configurations with simulated state. Checks included narrow and wide windows, tray controls, full and unknown battery readings, keyboard input, pairing names and remote selection. An isolated Windows test then loaded the embedded page in the installed WebView2 runtime. It verified the Rust model reached a hidden dashboard and rendered the sample pair and battery controls.
+
+The Windows x64 build from a clean export produced an MSI and a portable ZIP. All five MSI preflight actions passed on Windows build 26300. The five files in the embedded cabinet matched the portable ZIP and staging directory byte for byte.
+
+These checks used no radio or audio hardware. Listening results below belong to earlier builds. This build still needs a live test of each remote protocol, a listening trial, a sign-in check and an interactive installer upgrade.
+
+## 0.2.6 handoff preview 3 (private)
+
+On Windows 11 x64 with two Oticon Real 1 aids, the direct listener started with phone audio paused. The dashboard reported 562 frames per ear, no missed credits, one dropped capture block, no capture gaps or underruns, a 22 ms longest send gap and 78 ms for ASHA Start. This measures host delivery, not acoustic latency.
+
+With the Windows video playing, the listener heard iPhone audio about one second after pressing Play on the phone. The app recorded link cleanup below 1 ms, a confirmed Windows Pause in 70 ms and Bluetooth restoration in 2,079 ms. Pause and restoration ran concurrently. The app cannot timestamp the tap on the iPhone or the onset of sound. This was a single trial. The iPhone displayed “Bluetooth connected” in an earlier test. No accessory name or originating process was established.
+
+The application and guide were updated in place. The system helper, pairing records and sign-in configuration were unchanged. The MSI and ZIP passed file and checksum checks. Installation and upgrade of this private MSI were not exercised.
+
+## 0.2.5 handoff preview 2 (private)
+
+The earlier preview could stop at a saved iPhone timeout before asking the hearing aids for a channel. The Windows device record matched the saved Apple Media Service. Windows listed the service as present, but the playback request timed out twice. A presence record is insufficient evidence of a live connection.
+
+With remote control off, the listener now bypasses Apple Media Service entirely. Thirty-one offline checks passed, including the direct connection decision with and without a saved phone. The MSI and ZIP each contained five files matching the staging hashes. The installed application and guide were updated separately, using the existing helper and pairings. The dashboard reached **Waiting for Windows audio** on automatic launch.
+
+With iPhone media playing through the aids, a direct Windows attempt returned the error mapped to [LE credit-based connection response 0x0004](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Core-61/out/en/host/logical-link-control-and-adaptation-protocol-specification.html). The aid had no channel resources available before Media Start. Phone audio continued. With the iPhone still paired but paused, the listener confirmed Windows audio in both ears. Starting playback on the phone took the aids back and the Windows player paused. This does not establish an MFi handoff protocol or prove that all resource refusals have the same cause.
+
+## 0.2.4 handoff preview 1 (private)
+
+The Windows x64 build passed 30 offline checks, including 128 hidden-window layouts. An isolated test build exercised the same Rust priority decisions and message exchange using synthetic notification sequences. Cases included an already-playing Windows session, Play during Bluetooth restoration, an ongoing game, a short alert, a delayed Pause acknowledgement, a missing acknowledgement and renewed iPhone playback. The tests did not connect to real devices.
+
+The planned Apple Media Service trial for this build covered startup during phone playback, a Windows Play request, a return to the phone and another Windows Play request during radio recovery. These were test scenarios. No live result was recorded for this build.
+
 ## 0.2.3 preview 1
 
 On a Windows 11 x64 handheld with the supported MediaTek adapter and two Oticon Real 1 aids, the development builds completed these checks.

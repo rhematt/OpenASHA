@@ -1,6 +1,6 @@
 [package]
 name = "openasha"
-version = "0.2.3-preview.1"
+version = "0.2.7-preview.1"
 edition = "2021"
 publish = false
 license = "MIT"
@@ -11,6 +11,7 @@ name = "OpenASHA"
 path = "src/main.rs"
 
 [dependencies]
+serde_json = "=1.0.157"
 asha_audio = {path = "../audio"}
 asha_transport = {path = "../transport"}
 windows = { version = "0.58.0", features = [

@@ -3,8 +3,8 @@
 101 ICON "assets\\OpenASHA.ico"
 201 RCDATA BEGIN "OpenASHA.restore-owned.v1" END
 1 VERSIONINFO
- FILEVERSION 0,2,3,0
- PRODUCTVERSION 0,2,3,0
+ FILEVERSION 0,2,7,0
+ PRODUCTVERSION 0,2,7,0
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
  BEGIN
@@ -13,9 +13,9 @@
    BLOCK "040904b0"
    BEGIN
     VALUE "FileDescription", "OpenASHA Bluetooth radio helper\0"
-    VALUE "FileVersion", "0.2.3.0\0"
+    VALUE "FileVersion", "0.2.7.0\0"
     VALUE "ProductName", "OpenASHA\0"
-    VALUE "ProductVersion", "0.2.3-preview.1\0"
+    VALUE "ProductVersion", "0.2.7-preview.1\0"
     VALUE "OriginalFilename", "OpenASHA.Radio.exe\0"
    END
   END

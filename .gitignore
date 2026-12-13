@@ -18,6 +18,11 @@
 *.wav
 *.pcm
 *.json
+!/native/fluent/package.json
+!/native/fluent/package-lock.json
+node_modules/
+*.WebView2/
+WebView2/
 *.jsonl
 *.key
 *.pfx

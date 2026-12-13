@@ -6,9 +6,9 @@
 #include <stdarg.h>
 #include <stdbool.h>
 #define APP "OpenASHA Native"
-#define VERSION "0.2.3"
+#define VERSION "0.2.7"
 #define UPGRADE "{F06AF8FD-80D5-4F4E-B05C-B8F058FB816E}"
-#define PRODUCT "{6F6F8C51-06BB-4D0C-ABC2-331D4363040B}"
+#define PRODUCT "{8B641515-4B7D-4815-8E0B-0D0939E07C0E}"
 void table(const char *name);
 void row(const char *format, ...);
 void wizard(void);

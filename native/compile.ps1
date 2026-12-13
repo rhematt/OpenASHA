@@ -3,6 +3,7 @@
 $ErrorActionPreference = 'Stop'
 Push-Location (Split-Path $PSScriptRoot -Parent)
 try {
+    & .\native\fluent\prepare.ps1
     $env:CARGO_TARGET_DIR = Join-Path $PWD 'build\cargo-app'
     $cargoRoot = if ($env:CARGO_HOME) { (Resolve-Path $env:CARGO_HOME).Path } else { Join-Path $env:USERPROFILE '.cargo' }
     $rustRoot = (rustc --print sysroot)

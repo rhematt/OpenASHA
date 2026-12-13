@@ -24,7 +24,9 @@ The result is `build\native\OpenASHA-Native-x64.msi`. The wizard includes instal
 
 ## Preview isolation
 
-The preview has a separate upgrade code, **OpenASHA Native** shortcut and installation directory at `%LOCALAPPDATA%\Programs\OpenASHA Native`. Installing it does not upgrade the earlier application. Both programs use the same physical adapter and radio service. Stop one listener before connecting from the other.
+The 0.2.x packages share an UpgradeCode, the **OpenASHA Native** shortcut and the default installation directory `%LOCALAPPDATA%\Programs\OpenASHA Native`. A newer native MSI upgrades the previous native installation. The 0.1.x app has its own identity and stays installed during [migration](../../docs/setup.md#move-from-01x). Both editions use the same physical adapter and radio service. Stop one listener before connecting from the other.
+
+The Fluent dashboard needs the [WebView2 Evergreen Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/). The MSI does not install the runtime or the privileged radio helper. Approve **Set up helper** separately in the app.
 
 Turn off startup in the preview, stop playback and exit before uninstalling. A user-managed sign-in shortcut is outside the MSI's ownership. The package preserves saved sets and the shared helper. See [maintenance and recovery](../service/README.md#maintenance-and-recovery).
 

@@ -10,7 +10,7 @@ body:
     id: version
     attributes:
       label: OpenASHA version and installation method
-      placeholder: v0.2.3-preview.1, Windows x64 MSI
+      placeholder: v0.2.7-preview.1, Windows x64 MSI
     validations:
       required: true
   - type: textarea
@@ -18,6 +18,16 @@ body:
     attributes:
       label: Windows build, Bluetooth adapter model, and hearing aid model
       description: Omit serial numbers and Bluetooth addresses.
+  - type: dropdown
+    id: audio_source
+    attributes:
+      label: How did you switch audio sources?
+      description: If relevant, select the mode you used. Leave out personal device names.
+      options:
+        - "Direct playback without a remote"
+        - "Apple Media Service (includes iPhone priority)"
+        - "Generic Media Control Service (experimental)"
+        - "Unsure or not applicable"
   - type: textarea
     id: reproduction
     attributes:

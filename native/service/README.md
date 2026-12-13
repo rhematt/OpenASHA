@@ -34,7 +34,7 @@ The broker accepts `SERVICE_CONTROL_PRESHUTDOWN` and signals the normal stop eve
 
 To run just this check and recovery, start `OpenASHA.exe --recover-radio` as the normal user and wait for its exit code. Zero means the saved Windows adapter is running. No phone, audio or pairing work runs in this mode. The read-only setup check is unchanged.
 
-Existing installations retain the same service registration, permissions and protected binding. Use **Help → Setup and recovery → Set up helper** for the one-time update. Alternatively, close the app and run the following PowerShell commands from the same account. The previous image remains in Program Files as `radio-service.previous`. For rollback, stop the app and run the same commands with `rollback` in place of `upgrade`. For a migrated 0.1.x service, roll back before using its original removal tool. Removing a native-owned service also removes its rollback copy. The previous release does not understand the recovery request.
+Existing installations retain the same service registration, permissions and protected binding. Use **Help → Setup and recovery → Set up helper** for the one-time update. Alternatively, close the app and run the following PowerShell commands from the same account. The previous image remains in Program Files as `radio-service.previous`. For rollback, stop the app and run the same commands with `rollback` in place of `upgrade`. For a migrated 0.1.x service, roll back before using its original removal tool. Removing a native-owned service also removes its rollback copy. Helpers predating the v0.2.3 recovery update do not understand the recovery request.
 
 ~~~powershell
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -45,7 +45,7 @@ $p.ExitCode
 
 ## Maintenance and recovery
 
-Setup supports exactly one running USB\VID_0489&PID_E0F5&MI_00 function. It checks the staged OEM and inbox driver candidates first. It records the instance and published INF in the protected Program Files\OpenASHA Radio folder. Installation requires administrator approval under the same Windows account. The installing user receives only read and execute access to the files, and permission to query, start, stop and send the heartbeat to the service.
+Setup supports exactly one running `USB\VID_0489&PID_E0F5&MI_00` function. It checks the staged OEM and inbox driver candidates first. It records the instance and published INF in the protected Program Files\OpenASHA Radio folder. Installation requires administrator approval under the same Windows account. The installing user receives only read and execute access to the files, and permission to query, start, stop and send the heartbeat to the service.
 
 The broker refuses other hardware and unexpected driver nodes. The per-device interface registration is added only if absent or already equal to the OpenASHA registration. Restoration removes only the matching value. Missing heartbeats trigger restoration in the broker. An interrupted broker, failed PnP operation or power loss may still require manual recovery.
 

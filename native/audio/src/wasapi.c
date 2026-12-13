@@ -238,9 +238,10 @@ HRESULT oa_verify_mute(Host *s) {
     return still_default(&s->speaker) ? S_OK : AUDCLNT_E_DEVICE_INVALIDATED;
 }
 
-// Read a single mixer snapshot only when the UI asks. No session names,
-// application identifiers or process handles are needed for this hint.
-BOOL oa_muted_player(Host *s) {
+// Check an instantaneous mixer snapshot without collecting session names,
+// application identifiers or process handles. Run only outside streaming.
+static BOOL mixer_signal(Host *s, BOOL want_muted) {
+    static const GUID session2_iid={0xbfb7ff88,0x7239,0x4fc9,{0x8f,0xa2,0x07,0xc9,0x50,0xbe,0x9c,0x6d}};
     IAudioSessionManager2 *manager=NULL;
     IAudioSessionEnumerator *list=NULL;
     int count=0;
@@ -250,6 +251,7 @@ BOOL oa_muted_player(Host *s) {
         FAILED(IAudioSessionEnumerator_GetCount(list,&count))) goto done;
     for (int i=0;i<count && !found;i++) {
         IAudioSessionControl *session=NULL;
+        IAudioSessionControl2 *source=NULL;
         ISimpleAudioVolume *volume=NULL;
         IAudioMeterInformation *meter=NULL;
         AudioSessionState state=AudioSessionStateInactive;
@@ -258,15 +260,20 @@ BOOL oa_muted_player(Host *s) {
         found=SUCCEEDED(IAudioSessionEnumerator_GetSession(list,i,&session)) &&
             SUCCEEDED(IAudioSessionControl_GetState(session,&state)) && state==AudioSessionStateActive &&
             SUCCEEDED(IAudioSessionControl_QueryInterface(session,&slider_iid,(void**)&volume)) &&
-            SUCCEEDED(ISimpleAudioVolume_GetMute(volume,&muted)) && muted &&
+            SUCCEEDED(ISimpleAudioVolume_GetMute(volume,&muted)) && muted==want_muted &&
+            (want_muted || (SUCCEEDED(IAudioSessionControl_QueryInterface(session,&session2_iid,(void**)&source)) &&
+                IAudioSessionControl2_IsSystemSoundsSession(source)==S_FALSE)) &&
             SUCCEEDED(IAudioSessionControl_QueryInterface(session,&meter_iid,(void**)&meter)) &&
             SUCCEEDED(IAudioMeterInformation_GetPeakValue(meter,&peak)) && peak>0.0001f;
-        RELEASE(meter); RELEASE(volume); RELEASE(session);
+        RELEASE(meter); RELEASE(source); RELEASE(volume); RELEASE(session);
     }
 done:
     RELEASE(list); RELEASE(manager);
     return found;
 }
+
+BOOL oa_muted_player(Host *s) { return mixer_signal(s,TRUE); }
+BOOL oa_app_audio(Host *s) { return mixer_signal(s,FALSE); }
 
 static void enqueue(Host *s, const int16_t *data, unsigned samples) {
     while (samples) {

@@ -1,45 +1,53 @@
-# OpenASHA
+# <img src="assets/OpenASHA.ico" width="32" height="32" alt=""> OpenASHA
 
-Stream Windows 11 audio directly to a pair of ASHA hearing aids over a supported Bluetooth Low Energy radio. OpenASHA captures application audio, encodes a separate channel for each ear and sends it through the PC's built-in adapter.
+Stream Windows 11 audio directly to a pair of ASHA hearing aids. OpenASHA captures application sound and sends a separate channel to each ear over Bluetooth Low Energy. The PC needs no phone connection or audio cable.
 
-**[Download the Windows x64 preview](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.3-preview.1)** · [Install or upgrade](docs/setup.md) · [User guide](native/README.md) · [Troubleshooting](docs/troubleshooting.md)
+[Check compatibility](docs/compatibility.md) · [Install or upgrade](docs/setup.md) · [Troubleshooting](docs/troubleshooting.md) · [Build from source](docs/build.md)
 
 > [!IMPORTANT]
-> While OpenASHA listens, it takes exclusive control of the supported Bluetooth radio. A Bluetooth keyboard, mouse or controller using that radio will disconnect. Keep a touchscreen, built-in controls or a wired input device available. Pause media before stopping because sound may return to your speakers.
+> **Check the radio before installing.** The preview supports Windows 11 x64 and one MediaTek MT7922 Bluetooth function, `USB\VID_0489&PID_E0F5&MI_00`. Check **Device Manager → Bluetooth → Properties → Details → Hardware Ids**. Listening, scanning and pairing disconnect other Bluetooth devices on that radio. Keep a touchscreen, built-in controls or a wired input device available.
 
-## Will it work on my PC?
+The [listening trials](native/VALIDATION.md) used Oticon Real 1 hearing aids. Other models are unverified. Leave the built-in speakers selected in Windows Sound. OpenASHA mutes them while listening and restores their previous mute state when you stop. It adds no playback endpoint or microphone. For voice chat, select a separate microphone.
 
-The tested combination is a Windows 11 x64 handheld with a MediaTek MT7922 USB Bluetooth function and two Oticon Real 1 hearing aids. The [compatibility guide](docs/compatibility.md) lists the exact USB ID, driver requirements and limits. See the [validation record](native/VALIDATION.md) for hardware and package checks.
+## Download the unstable Windows preview
 
-OpenASHA is a playback app. It uses Windows application loopback with the built-in speakers selected. It does not add an output device to Windows Sound or provide a hearing-aid microphone. Xbox mode means the Windows handheld experience. Retail Xbox consoles are outside this release.
+**Testing requested.** This unsigned prerelease needs real-world testing with hearing aids. Keep the [previous preview](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.3-preview.1) available for rollback. The dashboard requires [Microsoft Edge WebView2](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
 
-## First listen
+**[v0.2.7-preview.1](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.7-preview.1)** · [Setup for this release](https://github.com/rhematt/OpenASHA/blob/v0.2.7-preview.1/docs/setup.md) · [Controls for this release](https://github.com/rhematt/OpenASHA/blob/v0.2.7-preview.1/native/README.md)
 
-1. Download the MSI and its SHA-256 file from the release above. Verify the checksum using the [setup guide](docs/setup.md). The MSI installs for the current user. A portable ZIP is also available.
-2. Open **OpenASHA Native → Help → Setup and recovery → Run checks**. If the radio service is missing, choose **Set up helper** and review the Windows administrator prompt.
-3. Use **File → Copy saved pairs** if upgrading from 0.1.x, or **File → Add hearing aids** for a new set. Read the [migration steps](docs/setup.md#move-from-01x) before uninstalling the old app.
-4. Leave the built-in speakers selected, pause any private audio and choose **Connect**. Play familiar audio quietly. Check each battery and use the volume slider to adjust sound.
-5. Pause playback, select **Stop** and wait for Windows Bluetooth to return.
+| Package | Best for | Integrity |
+| --- | --- | --- |
+| [Windows x64 MSI](https://github.com/rhematt/OpenASHA/releases/download/v0.2.7-preview.1/OpenASHA-Native-x64.msi) | Install for your account with a Start menu shortcut | [MSI SHA-256](https://github.com/rhematt/OpenASHA/releases/download/v0.2.7-preview.1/OpenASHA-Native-x64.msi.sha256) |
+| [Portable ZIP](https://github.com/rhematt/OpenASHA/releases/download/v0.2.7-preview.1/OpenASHA-Native-x64.zip) | Run from a writable folder | [ZIP SHA-256](https://github.com/rhematt/OpenASHA/releases/download/v0.2.7-preview.1/OpenASHA-Native-x64.zip.sha256) |
 
-Upgrading from an earlier release? Select **Help → Setup and recovery → Set up helper** once to enable automatic Bluetooth recovery after an interrupted shutdown. The MSI updates the application separately.
+[Check the checksum](docs/setup.md#verify-the-download) before opening either file. The radio helper requires administrator approval under the same Windows account.
 
-## Everyday use
+### First listen
 
-- Click the hearing-aid icon beside the clock for quick controls. Right-click for status, battery readings, playback controls and exit.
-- Select **Settings → Open settings** to control sign-in, automatic connection, minimization and closing. See [Xbox mode startup](docs/setup.md#xbox-mode-startup) for the Windows setting that also needs to be enabled.
-- Use **View → Device details** to see per-ear signal and delivery counters. [Troubleshooting](docs/troubleshooting.md) explains what they mean.
-- **iPhone priority** can pause the selected phone over Apple Media Service. If it is unavailable at sign-in, use **Retry iPhone**. [Phone setup](native/README.md#iphone-priority) explains the limits.
+1. Open **OpenASHA Native → Help → Setup and recovery → Run checks**. Use **Set up helper** for a missing or outdated service.
+2. Choose **File → Add hearing aids** for a new set. If upgrading from 0.1.x, [copy your saved pairs](docs/setup.md#move-from-01x) before removing the old app.
+3. Pause other sources, choose **Connect** and play familiar audio at low volume. Check both ears.
+4. **Pause media before pressing Stop.** Sound may return to your speakers. Wait for Windows Bluetooth to return.
 
-## Project
+## Playback and audio sources
 
-The current implementation is written in Rust and C. The release includes the app, the radio helper and three text files. It needs no Python environment, .NET desktop runtime or external audio cable.
+Use the [Fluent dashboard](native/README.md) to adjust volume and check each battery. **Settings → Audio sources** controls when Windows takes over playback and whether to pause a paired player.
 
-| For | Start here |
+![Fluent playback dashboard showing example battery levels and controls for both hearing aids](docs/playback.png)
+
+*OpenASHA 0.2.7 preview 1 with simulated readings.*
+
+Direct playback works independently of the phone. If another device is using the aids, pause it before playing on Windows. The optional remote can request Pause on one selected device through Apple Media Service or, experimentally, Generic Media Control Service. Playback priority depends on the aids and the other player.
+
+| Task | Guide |
 | --- | --- |
-| Users | [Setup and migration](docs/setup.md) · [Controls and recovery](native/README.md) · [Compatibility](docs/compatibility.md) |
-| Developers | [Build from source](docs/build.md) · [Architecture](docs/architecture.md) · [Development guide](native/DEVELOPMENT.md) |
-| Contributors | [Contributing](CONTRIBUTING.md) · [Report a vulnerability](SECURITY.md) · [Changelog](CHANGELOG.md) |
+| Start automatically on a Windows handheld | [Xbox mode startup](docs/setup.md#xbox-mode-startup) |
+| Switch between the PC and another device | [Audio sources](native/README.md#audio-sources) |
+| Recover Bluetooth or diagnose silence | [Troubleshooting](docs/troubleshooting.md) |
+| Understand the audio path | [Architecture](docs/architecture.md) · [Hardware validation](native/VALIDATION.md) |
+| Build or contribute | [Build guide](docs/build.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) |
+| Report a problem | [Issues](https://github.com/rhematt/OpenASHA/issues) · [Private security reports](SECURITY.md) |
 
-The final Python and C# implementation is archived at [v0.1.3](https://github.com/rhematt/OpenASHA/tree/v0.1.3). Use that tag for older build instructions and maintenance utilities.
+Xbox mode refers to Windows 11 on a handheld. There is no retail Xbox console package. The former Python and C# implementation is archived at [v0.1.3](https://github.com/rhematt/OpenASHA/tree/v0.1.3).
 
-OpenASHA is distributed under the [MIT licence](LICENSE). The icon, codec and dependencies have [separate notices](THIRD_PARTY_NOTICES.md).
+OpenASHA uses the [MIT licence](LICENSE). The icon, codec and dependencies have [separate notices](THIRD_PARTY_NOTICES.md).

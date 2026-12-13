@@ -62,6 +62,9 @@ pub struct Options {
     pub tray: bool,
     pub exit: bool,
     pub wait: bool,
+    pub media_only: bool,
+    pub pause_phone: bool,
+    pub immediate: bool,
     pub auto: String,
 }
 impl Options {
@@ -77,6 +80,9 @@ impl Options {
             tray: has("minimize=tray"),
             exit: has("close=exit"),
             wait: has("wait=yes"),
+            media_only: has("phone_audio=players"),
+            pause_phone: has("phone_pause=yes"),
+            immediate: has("phone_start=immediate"),
             auto: key.into(),
         }
     }
@@ -84,11 +90,14 @@ impl Options {
         save(
             &root.join("preferences.ini"),
             format!(
-                "minimize={}\nclose={}\nwait={}\nconnect={}\n",
+                "minimize={}\nclose={}\nwait={}\nconnect={}\nphone_audio={}\nphone_pause={}\nphone_start={}\n",
                 if self.tray { "tray" } else { "taskview" },
                 if self.exit { "exit" } else { "tray" },
                 if self.wait { "yes" } else { "no" },
-                self.auto
+                self.auto,
+                if self.media_only { "players" } else { "apps" },
+                if self.pause_phone { "yes" } else { "no" },
+                if self.immediate { "immediate" } else { "wait" }
             )
             .as_bytes(),
         )

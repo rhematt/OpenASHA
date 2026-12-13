@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.2.7 preview 1](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.7-preview.1) · 13 December 2026
+
+**Unstable prerelease.** Please test upgrades, listening in both ears, switching sources and restoring Bluetooth. The [previous public preview](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.3-preview.1) used the original native controls.
+
+- Rebuilt the dashboard with Microsoft Fluent UI React in WebView2. The Windows menus, tray and radio helper remain native.
+- Added **Audio sources**. Direct playback works without a phone pairing and waits for Windows audio by default on automatic startup. **Release audio** returns the radio to Windows while keeping the listener ready.
+- Added controls for switching on sustained game and app audio. The listener can pause a single Windows player while releasing the hearing aids.
+- Made remote Pause optional for one selected device. Apple Media Service is supported. Generic Media Control Service is experimental and awaits hardware testing.
+- Added release timing to **Device details** and guidance for a busy pair. See the [validation record](native/VALIDATION.md) for the limits of the earlier hardware trials.
+
 ## [0.2.3 preview 1](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.3-preview.1) · 13 December 2026
 
 - Fixed overlapping battery and volume labels when the window opens maximized or changes size.

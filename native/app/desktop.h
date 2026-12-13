@@ -289,10 +289,6 @@ static void desktopCommand(UINT id,int captured){
 void oa_navigation(int tab,int imports){
     selectedTab=tab;canImport=imports;
 }
-static HWND editField(void){
-    HWND ctrl=GetDlgItem(mainPage.hwnd,CMD_NAME);
-    return ctrl && IsWindowEnabled(ctrl) && IsWindowVisible(ctrl)?ctrl:NULL;
-}
 static void enableItem(HMENU menu,UINT id,BOOL yes){
     EnableMenuItem(menu,id,MF_BYCOMMAND|(yes?MF_ENABLED:MF_GRAYED));
 }
@@ -310,28 +306,18 @@ static void prepareMenu(HMENU menu){
         ModifyMenu(menu,CMD_MUTE,MF_BYCOMMAND|MF_STRING,CMD_MUTE,
             (stateFlags&MUTED_AUDIO)?L"&Unmute hearing aids\tCtrl+M":L"&Mute hearing aids\tCtrl+M");
         ModifyMenu(menu,CMD_PHONE,MF_BYCOMMAND|MF_STRING,CMD_PHONE,
-        (stateFlags&PHONE_BLOCKED)?L"&Use PC once...":(stateFlags&PHONE_ACTIVE)?L"&Resume on PC":L"&Release to phone");
+        (stateFlags&PHONE_BLOCKED)?L"&Use PC once...":(stateFlags&PHONE_ACTIVE)?L"&Resume on PC":L"&Release audio");
         enableItem(menu,CMD_PRIMARY,stateFlags&CAN_ACT);
         enableItem(menu,CMD_PHONE,stateFlags&CAN_SWITCH);
         enableItem(menu,CMD_RETRY_PHONE,(stateFlags&PHONE_BLOCKED)&&(stateFlags&CAN_SWITCH));
     }
     if(GetMenuState(menu,CMD_UNDO,MF_BYCOMMAND)!=(UINT)-1){
-        HWND edit=editField();
-        DWORD begin=0,end=0;
-        if(edit)SendMessage(edit,EM_GETSEL,(WPARAM)&begin,(LPARAM)&end);
-        enableItem(menu,CMD_UNDO,edit && SendMessage(edit,EM_CANUNDO,0,0));
-        enableItem(menu,CMD_CUT,begin!=end);
-        enableItem(menu,CMD_COPY,begin!=end);
-        enableItem(menu,CMD_DELETE,begin!=end);
-        enableItem(menu,CMD_PASTE,edit && IsClipboardFormatAvailable(CF_UNICODETEXT));
-        enableItem(menu,CMD_SELECT,edit && GetWindowTextLength(edit));
+        for(UINT id=CMD_UNDO;id<=CMD_SELECT;id++)enableItem(menu,id,editing);
     }
 }
 static void menuAction(UINT id){
     if(id>=CMD_UNDO && id<=CMD_SELECT){
-        HWND edit=editField();if(!edit)return;
-        static const UINT messages[]={WM_UNDO,WM_CUT,WM_COPY,WM_PASTE,WM_CLEAR,EM_SETSEL};
-        SetFocus(edit);SendMessage(edit,messages[id-CMD_UNDO],0,id==CMD_SELECT?-1:0);
+        if(editing)oa_web_action(id);
     }else if(id==CMD_HIDE){
         if(registered)ShowWindow(mainPage.hwnd,SW_HIDE);
     }else if(id==CMD_GUIDE){
@@ -375,11 +361,11 @@ static void showMenu(POINT pt,BOOL fromTray){
     SetMenuDefaultItem(menu,CMD_QUICK,FALSE);
     AppendMenu(menu,(captured&CAN_ACT)?MF_STRING:MF_GRAYED,CMD_PRIMARY,primary);
     AppendMenu(menu,MF_STRING,CMD_MUTE,(captured&MUTED_AUDIO)?L"&Unmute hearing aids":L"&Mute hearing aids");
-    if((captured&CAN_SWITCH)&&(captured&PHONE_BLOCKED))AppendMenu(menu,MF_STRING,CMD_RETRY_PHONE,L"&Retry iPhone");
-    if(captured&CAN_SWITCH)AppendMenu(menu,MF_STRING,CMD_PHONE,(captured&PHONE_BLOCKED)?L"&Use PC once...":(captured&PHONE_ACTIVE)?L"&Resume on PC":L"&Release to phone");
+    if((captured&CAN_SWITCH)&&(captured&PHONE_BLOCKED))AppendMenu(menu,MF_STRING,CMD_RETRY_PHONE,L"&Retry remote");
+    if(captured&CAN_SWITCH)AppendMenu(menu,MF_STRING,CMD_PHONE,(captured&PHONE_BLOCKED)?L"&Use PC once...":(captured&PHONE_ACTIVE)?L"&Resume on PC":L"&Release audio");
     AppendMenu(menu,MF_SEPARATOR,0,NULL);
     AppendMenu(menu,MF_STRING,CMD_SETS,L"&Hearing aids");
-    AppendMenu(menu,MF_STRING,CMD_IPHONE,L"&iPhone priority...");
+    AppendMenu(menu,MF_STRING,CMD_SOURCES,L"&Audio sources...");
     AppendMenu(menu,MF_STRING,CMD_SETTINGS,L"&Settings");
     AppendMenu(menu,MF_SEPARATOR,0,NULL);
     AppendMenu(menu,MF_STRING,EXIT_APP,L"E&xit OpenASHA");

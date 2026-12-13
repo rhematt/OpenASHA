@@ -11,6 +11,8 @@ fn main() {
         .to_owned();
     for file in [
         "shell.c",
+        "fluent.cpp",
+        "../../build/native/fluent.html",
         "desktop.h",
         "commands.h",
         "app.rc",
@@ -21,6 +23,18 @@ fn main() {
         println!("cargo:rerun-if-changed={file}");
     }
     let version = format!("L\"{}\"", env!("CARGO_PKG_VERSION"));
+    let sdk = root.join("build/webview2/build/native");
+    cc::Build::new()
+        .cpp(true)
+        .include(sdk.join("include"))
+        .file("fluent.cpp")
+        .flag("/std:c++17")
+        .flag("/EHsc")
+        .flag("/utf-8")
+        .flag("/guard:cf")
+        .compile("oa_fluent");
+    println!("cargo:rustc-link-search=native={}",sdk.join("x64").display());
+    println!("cargo:rustc-link-lib=static=WebView2LoaderStatic");
     cc::Build::new()
         .define("APP_VERSION", version.as_str())
         .file("shell.c")
@@ -55,6 +69,9 @@ fn main() {
         "advapi32",
         "cfgmgr32",
         "ole32",
+        "oleaut32",
+        "shlwapi",
+        "version",
         "setupapi",
         "newdev",
         "uuid",

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 use crate::{
+    handoff::{use_remote, Intent},
     phone,
     store::{self, Res},
 };
@@ -56,7 +57,7 @@ pub enum Job {
     Restore,
     FindPhone,
     CheckPhone,
-    Pin(String),
+    Pin(String, String),
 }
 #[derive(Clone, Default)]
 pub struct Stats {
@@ -77,13 +78,21 @@ pub struct Stats {
     pub late: u32,
     pub mono_frames: u32,
 }
+#[derive(Clone, Copy)]
+pub struct ReleaseTiming {
+    pub links_ms: u128,
+    pub pause_ms: Option<u128>,
+    pub restore_ms: u128,
+}
 pub enum Event {
+    Timing(ReleaseTiming),
     Stats(Stats),
     Message(String),
     Ready(bool, bool),
     Released(String),
     PhoneBlocked(String),
-    Phone(String, String),
+    Remotes(Vec<(String, String)>),
+    Checked(String),
     Done(Res<()>),
 }
 pub struct Run {
@@ -165,7 +174,7 @@ impl Drop for Lease {
 fn with_radio(
     cmd: &Arc<Commands>,
     tx: &Tx,
-    action: impl FnOnce(&mut Session) -> Res<()>,
+    action: impl FnOnce(Session) -> Res<()>,
 ) -> Res<()> {
     if cmd.cancelled() {
         return Ok(());
@@ -175,7 +184,7 @@ fn with_radio(
     let result = if cmd.cancelled() {
         Ok(())
     } else {
-        Session::open().and_then(|mut link| action(&mut link))
+        Session::open().and_then(action)
     };
     msg(tx, "Restoring Windows Bluetooth…");
     lease.restore()?;
@@ -339,6 +348,20 @@ fn stream_loop(
 fn direct_request(blocked: bool, manual: bool, automatic: bool) -> bool {
     blocked && manual && !automatic
 }
+// No Bluetooth, WASAPI or WinRT object crosses threads. This task has one
+// purpose: pause an unambiguous player, or observe an idle baseline while
+// the owner closes ASHA and returns the adapter to Windows.
+fn release_player(played: bool, cmd: Arc<Commands>) -> (bool, bool, Option<u128>) {
+    let start = Instant::now();
+    if unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_err() {
+        return (false, false, None);
+    }
+    let _apartment = Apartment;
+    if cmd.cancelled() { return (false, false, None); }
+    if !played { return (false, phone::pc_idle(), None); }
+    let paused = phone::pause_pc();
+    (paused, paused, paused.then(|| start.elapsed().as_millis()))
+}
 fn listen(
     root: &Path,
     key: &str,
@@ -385,81 +408,127 @@ fn listen(
     }
     let pin = root.join("phone-media.dpapi");
     let mut audio = Audio::open(cmd.level().min(30))?;
-    let mut signal = wait_audio;
+    let options = store::Options::load(root);
+    let follow_apps = !options.media_only;
+    let saved = pin.is_file();
+    let remote = use_remote(options.pause_phone, saved, false);
+    let mut intent = if startup { Intent::SignIn } else { Intent::Connect };
     let mut direct = false;
-    let mut first_connect = startup && !wait_audio;
-    if wait_audio {
+    // On automatic launch, an existing phone user may already be listening.
+    // Wait for local playback before asking the aids for a media channel.
+    if crate::handoff::wait_for_audio(wait_audio, startup, remote, options.immediate) {
         msg(tx, "Waiting for Windows audio");
+        let mut player = phone::Player::watch(false, true);
         while !cmd.cancelled() {
-            if audio
-                .poll(cmd.level(), &mut |s| msg(tx, s))?
-                .is_some_and(|f| f.audible)
-            {
-                break;
+            if let Some(frame) = audio.poll(cmd.level(), &mut |s| msg(tx, s))? {
+                if let Some(source) = player.requested(follow_apps && frame.audible, || audio.app_audio()) {
+                    intent = source;
+                    break;
+                }
             }
-            wait(5);
+            wait(10);
         }
     }
     while !cmd.cancelled() {
         let mut played = false;
         let mut paused = false;
-        let mut reason = "Released to phone".to_string();
+        let mut reason = String::new();
+        let mut watcher = None;
         let mut blocked = false;
         cmd.direct_once.store(false, SeqCst);
-        if !direct && pin.is_file() {
-            msg(tx, "Checking iPhone playback…");
-            if let Err(e) = phone::pause(&pin, None, signal, first_connect, &|| cmd.cancelled()) {
-                reason = e;
-                blocked = true;
-                cmd.release.store(true, SeqCst);
+        if use_remote(options.pause_phone, saved, direct) {
+            msg(tx, "Checking remote playback…");
+            let live = || match intent {
+                Intent::Connect => true,
+                Intent::AppAudio => follow_apps && audio.app_audio(),
+                Intent::SignIn => false,
+                Intent::Play => phone::pc_playing(),
+            };
+            // Baseline before remote access. An already-playing Windows session
+            // on login is not a new Play, but one starting during discovery is.
+            if intent == Intent::SignIn {
+                watcher = Some(phone::Player::watch(false, false));
+            }
+            match phone::pause(&pin, intent, &live, &|| cmd.cancelled()) {
+                Ok(true) => {}
+                Ok(false) => {
+                    cmd.release.store(true, SeqCst);
+                }
+                Err(e) => {
+                    reason = e;
+                    blocked = true;
+                    cmd.release.store(true, SeqCst);
+                }
             }
         }
-        first_connect = false;
         if !cmd.cancelled() && !cmd.release.load(SeqCst) {
-            let result = with_radio(cmd, tx, |link| {
-                link.connect(root, key, &mut |s| msg(tx, s), &|| cmd.cancelled())?;
-                let result = stream(link, &mut audio, cmd, tx, &mut played);
+            watcher = None;
+            let mut player = None;
+            let mut closed = None;
+            let result = with_radio(cmd, tx, |mut link| {
+                let result = link.connect(root, key, &mut |s| msg(tx, s), &|| cmd.cancelled())
+                    .and_then(|_| stream(&mut link, &mut audio, cmd, tx, &mut played));
                 if let Err(ref e) = result {
                     if e.starts_with("Both aids disconnected") || e.starts_with("Aids busy") {
                         cmd.release.store(true, SeqCst);
                     }
                 }
-                if cmd.release.load(SeqCst) && played && !cmd.cancelled() {
-                    paused = phone::pause_pc()
+                if cmd.release.load(SeqCst) && !cmd.cancelled() {
+                    let began = Instant::now();
+                    let control = Arc::clone(cmd);
+                    player = thread::Builder::new().name("OpenASHA player release".into())
+                        .spawn(move || release_player(played, control)).ok();
+                    // Do not wait for a media player or session manager before
+                    // closing either channel. The radio lease is still live.
+                    drop(link);
+                    closed = Some((began.elapsed().as_millis(), Instant::now()));
                 }
                 result
             });
+            if let Some((links_ms, restoring)) = closed {
+                let restore_ms = restoring.elapsed().as_millis();
+                let (confirmed, idle, pause_ms) = match player {
+                    Some(job) => job.join().unwrap_or((false, false, None)),
+                    None => release_player(played, Arc::clone(cmd)),
+                };
+                paused = confirmed;
+                let _ = tx.send(Event::Timing(ReleaseTiming { links_ms, pause_ms, restore_ms }));
+                if !cmd.cancelled() {
+                    watcher = Some(phone::Player::watch(idle, false));
+                }
+            }
             if let Err(e) = result {
                 if !e.starts_with("Both aids disconnected") && !e.starts_with("Aids busy") {
                     return Err(e);
                 }
                 cmd.release.store(true, SeqCst);
-                reason = e
+                if e.starts_with("Aids busy") { reason = e; }
             }
         }
         if cmd.cancelled() || !cmd.release.load(SeqCst) {
             break;
         }
-        if played && !paused {
-            reason = "Released. Pause the Windows player manually.".into()
+        if played && !paused && phone::pc_playing() {
+            reason = "Pause Windows media manually.".into()
         }
         let _ = tx.send(if blocked { Event::PhoneBlocked(reason) } else { Event::Released(reason) });
-        let mut watcher = if pin.is_file() {
-            phone::Player::watch(paused)
-        } else {
-            None
-        };
-        signal = false;
-        while cmd.release.load(SeqCst) && !cmd.cancelled() {
-            let _ = audio.poll(cmd.level(), &mut |s| msg(tx, s))?;
-            if watcher.as_mut().is_some_and(|w| w.requested())
-                && cmd.release.compare_exchange(true, false, SeqCst, SeqCst).is_ok() {
-                signal = true;
-                break;
-            }
-            wait(60);
+        if watcher.is_none() {
+            watcher = Some(phone::Player::watch(paused, false));
         }
-        direct = direct_request(blocked, cmd.direct_once.swap(false, SeqCst), signal);
+        intent = Intent::Connect;
+        while cmd.release.load(SeqCst) && !cmd.cancelled() {
+            if let Some(frame) = audio.poll(cmd.level(), &mut |s| msg(tx, s))? {
+                if let Some(source) = watcher.as_mut().and_then(|w|
+                    w.requested(follow_apps && frame.audible, || audio.app_audio())) {
+                    if cmd.release.compare_exchange(true, false, SeqCst, SeqCst).is_ok() {
+                        intent = source;
+                        break;
+                    }
+                }
+            }
+            wait(10);
+        }
+        direct = direct_request(blocked, cmd.direct_once.swap(false, SeqCst), intent != Intent::Connect);
         if !cmd.cancelled() {
             msg(tx, "Resuming on PC…")
         }
@@ -479,20 +548,22 @@ fn run(job: &Job, root: &Path, cmd: &Arc<Commands>, tx: &Tx) -> Res<()> {
             asha_audio::probe()
         }
         Job::FindPhone => {
-            let (id, name) = phone::candidate()?;
-            let _ = tx.send(Event::Phone(id, name));
+            let items = phone::candidates(&|| cmd.cancelled())?;
+            let _ = tx.send(Event::Remotes(items));
             Ok(())
         }
-        Job::CheckPhone => phone::check(&root.join("phone-media.dpapi")),
-        Job::Pin(id) => phone::pause(&root.join("phone-media.dpapi"), Some(id), false, false, &|| {
-            cmd.cancelled()
-        }),
-        Job::Scan => with_radio(cmd, tx, |link| {
+        Job::CheckPhone => {
+            let name = phone::check(&root.join("phone-media.dpapi"))?;
+            let _ = tx.send(Event::Checked(name));
+            Ok(())
+        }
+        Job::Pin(id, name) => phone::pin(&root.join("phone-media.dpapi"), id, name, &|| cmd.cancelled()),
+        Job::Scan => with_radio(cmd, tx, |mut link| {
             link.scan(&mut |s| msg(tx, s), &|| cmd.cancelled())
         }),
         Job::Enroll(key, _) => {
             store::files(root, key)?;
-            with_radio(cmd, tx, |link| {
+            with_radio(cmd, tx, |mut link| {
                 link.enroll(root, key, &mut |s| msg(tx, s), &|| cmd.cancelled())
             })
         }
