@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    core::{Error, Result, GUID},
+    core::{Error, Result, GUID, HSTRING},
     Devices::{
         Bluetooth::{BluetoothCacheMode, BluetoothLEDevice, GenericAttributeProfile::*},
         Enumeration::DeviceInformation,
@@ -51,34 +51,85 @@ fn crypt(p: bool, data: &[u8]) -> Res<Vec<u8>> {
 fn err(text: &str) -> Error {
     Error::new(windows::Win32::Foundation::E_FAIL, text)
 }
-fn unique() -> Result<(String, String)> {
-    let found = DeviceInformation::FindAllAsyncAqsFilter(
-        &GattDeviceService::GetDeviceSelectorFromUuid(SERVICE)?,
-    )?
-    .get()?;
-    if found.Size()? != 1 {
-        return Err(err("Expected one paired iPhone with Apple Media Service."));
+fn unreachable(text: &str) -> Error {
+    Error::new(windows::Win32::Foundation::ERROR_DEVICE_NOT_CONNECTED.to_hresult(), text)
+}
+// Keep both WinRT objects alive until notifications and the pause transaction
+// finish. Closing the device and reopening the service loses the live link.
+struct Service(GattDeviceService);
+impl Drop for Service {
+    fn drop(&mut self) { let _ = self.0.Close(); }
+}
+struct Device(BluetoothLEDevice);
+impl Drop for Device {
+    fn drop(&mut self) { let _ = self.0.Close(); }
+}
+fn with_phone<T>(
+    expected: Option<&[u8]>,
+    action: impl FnOnce(&GattDeviceService, &BluetoothLEDevice, String) -> Result<T>,
+) -> Result<T> {
+    // Enumeration can be empty while Windows rebuilds its Bluetooth device
+    // list at sign-in. A saved selection already contains the service path.
+    let id = if let Some(pin) = expected {
+        let saved = std::str::from_utf8(pin).map_err(|_| err("Invalid iPhone record."))?;
+        if saved.is_empty() || saved.contains('\0') {
+            return Err(err("Invalid iPhone record."));
+        }
+        HSTRING::from(saved)
+    } else {
+        let found = DeviceInformation::FindAllAsyncAqsFilter(
+            &GattDeviceService::GetDeviceSelectorFromUuid(SERVICE)?,
+        )?.get()?;
+        match found.Size()? {
+            0 => return Err(unreachable("Windows has not found Apple Media Service yet.")),
+            1 => found.GetAt(0)?.Id()?,
+            _ => return Err(err("Expected one paired iPhone with Apple Media Service.")),
+        }
+    };
+    let svc = Service(GattDeviceService::FromIdAsync(&id).and_then(|op| op.get()).map_err(|e| {
+        use windows::Win32::Foundation::{E_POINTER, ERROR_FILE_NOT_FOUND, ERROR_NOT_FOUND};
+        if e.code() == E_POINTER || e.code() == ERROR_FILE_NOT_FOUND.to_hresult()
+            || e.code() == ERROR_NOT_FOUND.to_hresult() {
+            unreachable("Windows has not found the saved iPhone yet.")
+        } else { e }
+    })?);
+    if svc.0.Uuid()? != SERVICE || svc.0.DeviceId()? != id {
+        return Err(err("The saved iPhone service changed. Check iPhone priority."));
     }
-    let id = found.GetAt(0)?.Id()?;
-    let service = GattDeviceService::FromIdAsync(&id)?.get()?;
-    let dev = BluetoothLEDevice::FromIdAsync(&service.Session()?.DeviceId()?.Id()?)?.get()?;
-    let paired = dev.DeviceInformation()?.Pairing()?.IsPaired()?;
-    let name = dev.Name()?.to_string();
-    dev.Close()?;
-    service.Close()?;
-    if !paired {
+    let dev = Device(BluetoothLEDevice::FromIdAsync(&svc.0.Session()?.DeviceId()?.Id()?)?.get()?);
+    if !dev.0.DeviceInformation()?.Pairing()?.IsPaired()? {
         return Err(err("The phone is not paired in Windows."));
     }
-    Ok((id.to_string(), name))
+    action(&svc.0, &dev.0, id.to_string())
 }
 pub fn candidate() -> Res<(String, String)> {
-    unique().map_err(|e| e.to_string())
+    with_phone(None, |_, dev, id| Ok((id, dev.Name()?.to_string()))).map_err(|e| e.to_string())
+}
+// Read only. Do not subscribe to updates, change playback, or touch the radio lease.
+pub fn check(path: &Path) -> Res<()> {
+    let pin = crypt(false, &fs::read(path).map_err(|e| e.to_string())?)?;
+    with_phone(Some(&pin), |svc, _, _| {
+        let list = svc.GetCharacteristicsWithCacheModeAsync(BluetoothCacheMode::Uncached)?.get()?;
+        success(list.Status()?, "iPhone check")?;
+        let chars = list.Characteristics()?;
+        let (mut remote, mut update) = (false, false);
+        for i in 0..chars.Size()? {
+            let uuid = chars.GetAt(i)?.Uuid()?;
+            remote |= uuid == REMOTE;
+            update |= uuid == UPDATE;
+        }
+        if !remote || !update {
+            return Err(err("The iPhone did not expose both media controls."));
+        }
+        Ok(())
+    }).map_err(|e| e.to_string())
 }
 fn char_for(s: &GattDeviceService, id: GUID) -> Result<GattCharacteristic> {
     let list = s
         .GetCharacteristicsForUuidWithCacheModeAsync(id, BluetoothCacheMode::Cached)?
         .get()?;
-    if list.Status()? != GattCommunicationStatus::Success || list.Characteristics()?.Size()? != 1 {
+    success(list.Status()?, "Media controls")?;
+    if list.Characteristics()?.Size()? != 1 {
         return Err(err("The phone did not expose media controls."));
     }
     list.Characteristics()?.GetAt(0)
@@ -88,12 +139,17 @@ fn buffer(b: &[u8]) -> Result<IBuffer> {
     w.WriteBytes(b)?;
     w.DetachBuffer()
 }
-fn success(s: GattCommunicationStatus) -> Result<()> {
-    if s == GattCommunicationStatus::Success {
-        Ok(())
-    } else {
-        Err(err("Phone media request failed."))
-    }
+fn success(s: GattCommunicationStatus, step: &str) -> Result<()> {
+    let reason = match s {
+        GattCommunicationStatus::Success => return Ok(()),
+        GattCommunicationStatus::Unreachable => {
+            return Err(unreachable(&format!("{step} – iPhone unreachable")));
+        }
+        GattCommunicationStatus::ProtocolError => "Bluetooth protocol error",
+        GattCommunicationStatus::AccessDenied => "access denied",
+        _ => "Bluetooth request failed",
+    };
+    Err(err(&format!("{step} – {reason}")))
 }
 struct Watch(GattCharacteristic, EventRegistrationToken);
 impl Drop for Watch {
@@ -124,19 +180,24 @@ fn observe(
             GattClientCharacteristicConfigurationDescriptorValue::Notify,
         )?
         .get()?,
+        if commands { "Remote controls" } else { "Playback notifications" },
     )?;
     Ok(watch)
 }
-fn request(s: &GattDeviceService, signal: bool, cancel: &dyn Fn() -> bool) -> Result<()> {
+fn request(s: &GattDeviceService, signal: bool, cancel: &dyn Fn() -> bool, attempted: &mut bool) -> Result<()> {
+    if cancel() { return Err(err("Stopped.")); }
     let (tx, rx) = mpsc::channel();
     let remote = char_for(s, REMOTE)?;
     let update = char_for(s, UPDATE)?;
     let _commands = observe(&remote, true, tx.clone())?;
+    if cancel() { return Err(err("Stopped.")); }
     let _updates = observe(&update, false, tx)?;
+    if cancel() { return Err(err("Stopped.")); }
     success(
         update
             .WriteValueWithOptionAsync(&buffer(&[0, 1])?, GattWriteOption::WriteWithResponse)?
             .get()?,
+        "Playback state",
     )?;
     let mut can_pause = None;
     for sent in [false, true] {
@@ -175,15 +236,17 @@ fn request(s: &GattDeviceService, signal: bool, cancel: &dyn Fn() -> bool) -> Re
         if can_pause == Some(false) || cancel() {
             return Err(err("The phone did not allow Pause."));
         }
+        *attempted = true;
         success(
             remote
                 .WriteValueWithOptionAsync(&buffer(&[1])?, GattWriteOption::WriteWithResponse)?
                 .get()?,
+            "Pause",
         )?;
     }
     Err(err("Phone pause unconfirmed."))
 }
-pub fn pause(path: &Path, setup: Option<&str>, signal: bool, cancel: &dyn Fn() -> bool) -> Res<()> {
+pub fn pause(path: &Path, setup: Option<&str>, signal: bool, startup: bool, cancel: &dyn Fn() -> bool) -> Res<()> {
     if setup.is_none() && !path.exists() {
         return Ok(());
     }
@@ -191,21 +254,40 @@ pub fn pause(path: &Path, setup: Option<&str>, signal: bool, cancel: &dyn Fn() -
         Some(s) => s.as_bytes().to_vec(),
         None => crypt(false, &fs::read(path).map_err(|e| e.to_string())?)?,
     };
-    let (id, _) = candidate()?;
-    if id.as_bytes() != expected {
-        return Err("Phone identity changed. Check iPhone priority.".into());
+    let mut attempted = false;
+    let access = |issued: &mut bool| with_phone(Some(&expected), |svc, _, _| {
+        request(svc, signal, cancel, issued)
+    });
+    let delays: &[u64] = if startup { &[600, 1200, 2400, 4000, 5000, 6000] } else { &[600, 1200] };
+    let started = Instant::now();
+    let mut retry = 0;
+    loop {
+        if cancel() { return Err("Stopped.".into()); }
+        let error = match access(&mut attempted) {
+            Ok(()) => break,
+            Err(e) => e,
+        };
+        // Never repeat a Pause, even if its acknowledgement went missing.
+        if !retryable(&error, attempted, cancel()) {
+            return Err(error.to_string());
+        }
+        if retry == delays.len() || started.elapsed() >= Duration::from_secs(if startup { 20 } else { 4 }) {
+            return Err("Windows couldn’t reach the saved iPhone. Check Bluetooth on your phone.".into());
+        }
+        for _ in 0..delays[retry]/50 {
+            if cancel() { return Err("Stopped.".into()); }
+            thread::sleep(Duration::from_millis(50));
+        }
+        retry += 1;
     }
-    let access = || -> Result<()> {
-        let svc = GattDeviceService::FromIdAsync(&id.as_str().into())?.get()?;
-        let result = request(&svc, signal, cancel);
-        svc.Close()?;
-        result
-    };
-    access().map_err(|e| e.to_string())?;
     if setup.is_some() {
         save(path, &crypt(true, &expected)?)?
     }
     Ok(())
+}
+fn retryable(error: &Error, attempted: bool, stopped: bool) -> bool {
+    !attempted && !stopped
+        && error.code() == windows::Win32::Foundation::ERROR_DEVICE_NOT_CONNECTED.to_hresult()
 }
 fn manager() -> Result<Manager> {
     Manager::RequestAsync()?.get()
@@ -261,6 +343,12 @@ impl Player {
         })
     }
     pub fn requested(&mut self) -> bool {
+        // A player opened after sign-in must count as a new Play edge.
+        if self.manager.GetSessions().and_then(|v| v.Size()).ok() == Some(0) {
+            self.armed = true;
+            self.ticks = 0;
+            return false;
+        }
         match self
             .manager
             .GetCurrentSession()

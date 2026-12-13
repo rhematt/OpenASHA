@@ -19,6 +19,8 @@ use windows::Win32::System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTIT
 extern "C" {
     fn oa_radio_remove() -> i32;
     fn oa_radio_check() -> i32;
+    fn oa_radio_stranded() -> i32;
+    fn oa_radio_recover() -> i32;
     fn oa_radio_start() -> i32;
     fn oa_radio_heartbeat() -> i32;
     fn oa_radio_stop() -> i32;
@@ -34,11 +36,14 @@ fn radio(code: i32) -> Res<()> {
         0 => Ok(()),
         170 | 1056 => Err("Another listener has the radio. Stop it and try again.".into()),
         2 | 1060 => Err("Open Settings, then Setup and recovery to prepare this PC.".into()),
-        4319 => Err("Bluetooth is busy (4319). Check Phone Link and other Bluetooth apps.".into()),
-        1306 => Err("This is the stable helper. Leave it installed for the original app.".into()),
+        4319 => Err("Windows Bluetooth is unavailable (4319). Open Help → Setup and recovery.".into()),
+        1306 => Err("An earlier version installed this helper. See the user guide for removal steps.".into()),
         1223 => Err("The Windows approval request was cancelled.".into()),
         c => Err(format!("Bluetooth error {c}. Check Setup and recovery.")),
     }
+}
+pub fn recover_radio() -> i32 {
+    unsafe { oa_radio_recover() }
 }
 #[derive(Clone)]
 pub enum Job {
@@ -50,6 +55,7 @@ pub enum Job {
     Uninstall,
     Restore,
     FindPhone,
+    CheckPhone,
     Pin(String),
 }
 #[derive(Clone, Default)]
@@ -64,12 +70,19 @@ pub struct Stats {
     pub dropped: u32,
     pub longest: u128,
     pub start_ms: u128,
+    pub mmcss: bool,
+    pub precise: bool,
+    pub guard_ms: u64,
+    pub rechecks: u32,
+    pub late: u32,
+    pub mono_frames: u32,
 }
 pub enum Event {
     Stats(Stats),
     Message(String),
     Ready(bool, bool),
     Released(String),
+    PhoneBlocked(String),
     Phone(String, String),
     Done(Res<()>),
 }
@@ -81,6 +94,7 @@ pub struct Run {
 pub struct Commands {
     pub stop: AtomicBool,
     pub release: AtomicBool,
+    pub direct_once: AtomicBool,
     pub volume: AtomicU8,
     failed: AtomicBool,
 }
@@ -190,12 +204,31 @@ fn stream(
     tx: &Tx,
     played: &mut bool,
 ) -> Res<()> {
+    let priority = asha_audio::AudioPriority::enter();
     let _precision = Precision(unsafe { timeBeginPeriod(1) } == 0);
+    audio.reset_metrics();
+    let mut stats = Stats { mmcss: priority.active(), ..Stats::default() };
+    let result = stream_loop(link, audio, cmd, tx, played, &mut stats);
+    // Preserve the terminal sample even when a guard, transport or capture
+    // error returns before the next periodic UI snapshot.
+    (stats.precise, stats.guard_ms, stats.rechecks) = audio.timing();
+    stats.sent = link.sent();
+    stats.missed = link.missed();
+    let _ = tx.send(Event::Stats(stats));
+    result
+}
+fn stream_loop(
+    link: &mut Session,
+    audio: &mut Audio,
+    cmd: &Commands,
+    tx: &Tx,
+    played: &mut bool,
+    stats: &mut Stats,
+) -> Res<()> {
     let mut sequence = 0u8;
     let mut quiet = 0;
     let mut live = false;
     let mut revision = link.revision();
-    let mut stats = Stats::default();
     let mut last_packet = None::<Instant>;
     let mut streaming = None;
     let mut message = |s: &str| msg(tx, s);
@@ -220,7 +253,7 @@ fn stream(
         }
         audio.set_mono(link.mono());
         let Some(frame) = audio.poll(cmd.level(), &mut message)? else {
-            wait(2);
+            audio.wait_for_frame()?;
             continue;
         };
         if !live {
@@ -251,14 +284,19 @@ fn stream(
             let _ = tx.send(Event::Ready(false, link.mono()));
             continue;
         }
-        if !audio.guard_ok() {
-            return Err("Speaker protection was interrupted.".into());
-        }
         link.attenuation(frame.attenuation)?;
+        audio.verify_output()?;
+        if cmd.cancelled() || cmd.release.load(SeqCst) {
+            break;
+        }
         let previous = link.sent();
         link.send(sequence, &frame.left, &frame.right)?;
         let now = Instant::now();
+        audio.sent(now);
         if let Some(last) = last_packet {
+            if now - last >= Duration::from_millis(30) {
+                stats.late = stats.late.saturating_add(1);
+            }
             stats.longest = stats.longest.max((now - last).as_millis())
         }
         last_packet = Some(now);
@@ -275,6 +313,7 @@ fn stream(
             }
         }
         let mono = link.mono();
+        stats.mono_frames = stats.mono_frames.saturating_add(mono as u32);
         let progressed = [stats.sent[0] > previous[0], stats.sent[1] > previous[1]];
         if (progressed[0] && progressed[1]) || (mono && (progressed[0] || progressed[1])) {
             *played = true;
@@ -284,6 +323,7 @@ fn stream(
             }
         }
         if sequence % 25 == 0 {
+            (stats.precise, stats.guard_ms, stats.rechecks) = audio.timing();
             let _ = tx.send(Event::Stats(stats.clone()));
         }
         if sequence % 4 == 0 {
@@ -294,8 +334,10 @@ fn stream(
     if live && !cmd.failed.load(SeqCst) {
         link.stop()?
     }
-    let _ = tx.send(Event::Stats(stats));
     Ok(())
+}
+fn direct_request(blocked: bool, manual: bool, automatic: bool) -> bool {
+    blocked && manual && !automatic
 }
 fn listen(
     root: &Path,
@@ -311,11 +353,25 @@ fn listen(
     }
     Session::validate_pair(root, key)?;
     let began = Instant::now();
+    let mut recovered = false;
     loop {
         if cmd.cancelled() {
             return Ok(());
         }
-        match radio(unsafe { oa_radio_check() }).and_then(|_| asha_audio::probe()) {
+        let check = unsafe { oa_radio_check() };
+        if check == 4319 && !recovered && unsafe { oa_radio_stranded() } == 0 {
+            if cmd.cancelled() {
+                return Ok(());
+            }
+            msg(tx, "Restoring Windows Bluetooth after an interrupted session…");
+            match recover_radio() {
+                0 => recovered = true,
+                1306 => return Err("Bluetooth recovery needs the updated radio helper. Use Help → Setup and recovery → Restore Bluetooth.".into()),
+                code => return Err(format!("Bluetooth recovery failed ({code}). Use Help → Setup and recovery → Restore Bluetooth.")),
+            }
+            continue;
+        }
+        match radio(check).and_then(|_| asha_audio::probe()) {
             Ok(()) => break,
             Err(_) if startup && began.elapsed() < Duration::from_secs(20) => {
                 msg(tx, "Waiting for Windows audio and Bluetooth…");
@@ -330,6 +386,8 @@ fn listen(
     let pin = root.join("phone-media.dpapi");
     let mut audio = Audio::open(cmd.level().min(30))?;
     let mut signal = wait_audio;
+    let mut direct = false;
+    let mut first_connect = startup && !wait_audio;
     if wait_audio {
         msg(tx, "Waiting for Windows audio");
         while !cmd.cancelled() {
@@ -346,13 +404,17 @@ fn listen(
         let mut played = false;
         let mut paused = false;
         let mut reason = "Released to phone".to_string();
-        if pin.is_file() {
-            msg(tx, "Checking iPhone playback…")
+        let mut blocked = false;
+        cmd.direct_once.store(false, SeqCst);
+        if !direct && pin.is_file() {
+            msg(tx, "Checking iPhone playback…");
+            if let Err(e) = phone::pause(&pin, None, signal, first_connect, &|| cmd.cancelled()) {
+                reason = e;
+                blocked = true;
+                cmd.release.store(true, SeqCst);
+            }
         }
-        if let Err(e) = phone::pause(&pin, None, signal, &|| cmd.cancelled()) {
-            reason = format!("Phone pause unconfirmed. {e}");
-            cmd.release.store(true, SeqCst);
-        }
+        first_connect = false;
         if !cmd.cancelled() && !cmd.release.load(SeqCst) {
             let result = with_radio(cmd, tx, |link| {
                 link.connect(root, key, &mut |s| msg(tx, s), &|| cmd.cancelled())?;
@@ -381,7 +443,7 @@ fn listen(
         if played && !paused {
             reason = "Released. Pause the Windows player manually.".into()
         }
-        let _ = tx.send(Event::Released(reason));
+        let _ = tx.send(if blocked { Event::PhoneBlocked(reason) } else { Event::Released(reason) });
         let mut watcher = if pin.is_file() {
             phone::Player::watch(paused)
         } else {
@@ -390,13 +452,14 @@ fn listen(
         signal = false;
         while cmd.release.load(SeqCst) && !cmd.cancelled() {
             let _ = audio.poll(cmd.level(), &mut |s| msg(tx, s))?;
-            if watcher.as_mut().is_some_and(|w| w.requested()) {
+            if watcher.as_mut().is_some_and(|w| w.requested())
+                && cmd.release.compare_exchange(true, false, SeqCst, SeqCst).is_ok() {
                 signal = true;
-                cmd.release.store(false, SeqCst);
                 break;
             }
             wait(60);
         }
+        direct = direct_request(blocked, cmd.direct_once.swap(false, SeqCst), signal);
         if !cmd.cancelled() {
             msg(tx, "Resuming on PC…")
         }
@@ -420,7 +483,8 @@ fn run(job: &Job, root: &Path, cmd: &Arc<Commands>, tx: &Tx) -> Res<()> {
             let _ = tx.send(Event::Phone(id, name));
             Ok(())
         }
-        Job::Pin(id) => phone::pause(&root.join("phone-media.dpapi"), Some(id), false, &|| {
+        Job::CheckPhone => phone::check(&root.join("phone-media.dpapi")),
+        Job::Pin(id) => phone::pause(&root.join("phone-media.dpapi"), Some(id), false, false, &|| {
             cmd.cancelled()
         }),
         Job::Scan => with_radio(cmd, tx, |link| {
@@ -440,6 +504,7 @@ impl Run {
         let cmd = Arc::new(Commands {
             stop: false.into(),
             release: false.into(),
+            direct_once: false.into(),
             failed: false.into(),
             volume: level.min(30).into(),
         });

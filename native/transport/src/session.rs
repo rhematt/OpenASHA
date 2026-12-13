@@ -427,7 +427,9 @@ impl Session {
             self.recover(notify, cancel)?
         }
         let now = Instant::now();
-        if now >= self.signal_at {
+        // RSSI commands are synchronous controller round trips. Defer them
+        // to connected idle time. Link handling and battery refresh continue.
+        if !self.streaming && now >= self.signal_at {
             for i in 0..2 {
                 if self.host.links[i].ready() {
                     self.host.report_signal(i, notify)

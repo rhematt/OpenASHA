@@ -5,6 +5,7 @@
 #define COBJMACROS
 #define UNICODE
 #include <windows.h>
+#include <avrt.h>
 #include <initguid.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
@@ -33,6 +34,16 @@ static const GUID agile_iid = {0x94ea2b94,0xe9cc,0x49e0,{0xc0,0xff,0xee,0x64,0xc
 #define CHECK(expr) do { hr=(expr); if (FAILED(hr)) goto done; } while(0)
 #define TRY(expr) do { HRESULT status_=(expr); if (FAILED(status_)) return status_; } while(0)
 #define WINERR() HRESULT_FROM_WIN32(GetLastError())
+
+// Scope the Audio task to this thread. Keep default scheduling if unavailable.
+HANDLE oa_audio_priority(void) {
+    DWORD index=0;
+    return AvSetMmThreadCharacteristicsW(L"Audio",&index);
+}
+void oa_audio_revert(HANDLE task) {
+    if (task) AvRevertMmThreadCharacteristics(task);
+}
+uint64_t oa_ticks(void) { return GetTickCount64(); }
 
 typedef struct {
     IMMDeviceEnumerator *enumerator;
@@ -165,6 +176,7 @@ typedef struct {
     IAudioClient *client;
     IAudioCaptureClient *reader;
     HANDLE event;
+    HANDLE timer;
     int16_t blocks[4][PCM_SAMPLES]; // three completed blocks, one partial
     unsigned head, count, used;
     uint32_t dropped, discontinuities;
@@ -174,6 +186,7 @@ void oa_close(Host *s) {
     if (s->client) IAudioClient_Stop(s->client);
     RELEASE(s->reader); RELEASE(s->client);
     if (s->event) CloseHandle(s->event);
+    if (s->timer) CloseHandle(s->timer);
     endpoint_close(&s->speaker);
     SecureZeroMemory(s,sizeof(*s)); free(s);
     CoUninitialize();
@@ -192,6 +205,8 @@ HRESULT oa_open(Host **out, BOOL probe) {
     CHECK(IAudioClient_Initialize(s->client,AUDCLNT_SHAREMODE_SHARED,flags,0,0,&format,NULL));
     s->event=CreateEventW(NULL,FALSE,FALSE,NULL);
     if (!s->event) { hr=WINERR(); goto done; }
+    if (!probe) s->timer=CreateWaitableTimerExW(NULL,NULL,
+        CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,TIMER_MODIFY_STATE|SYNCHRONIZE);
     CHECK(IAudioClient_SetEventHandle(s->client,s->event));
     CHECK(IAudioClient_GetService(s->client,&capture_iid,(void**)&s->reader));
     if (probe) CHECK(IAudioClient_Start(s->client));
@@ -209,6 +224,19 @@ HRESULT oa_start(Host *s) {
     return IAudioClient_Start(s->client);
 }
 HRESULT oa_recover(Host *s) { return restore(&s->speaker); }
+
+// Independent check on a delayed heartbeat. Never permit a changed endpoint,
+// an unmute, or a failed query to be treated as a successful confirmation.
+HRESULT oa_verify_mute(Host *s) {
+    if (!still_default(&s->speaker)) return AUDCLNT_E_DEVICE_INVALIDATED;
+    BOOL muted=FALSE;
+    TRY(IAudioEndpointVolume_GetMute(s->speaker.volume,&muted));
+    if (!muted) {
+        TRY(ensure_mute(&s->speaker));
+        return E_ABORT;
+    }
+    return still_default(&s->speaker) ? S_OK : AUDCLNT_E_DEVICE_INVALIDATED;
+}
 
 // Read a single mixer snapshot only when the UI asks. No session names,
 // application identifiers or process handles are needed for this hint.
@@ -289,6 +317,25 @@ HRESULT oa_read(Host *s, int16_t *block, uint32_t *dropped, uint32_t *gaps) {
     memcpy(block,s->blocks[s->head],PCM_SAMPLES*sizeof(*block));
     s->head=(s->head+1)%4; --s->count;
     return S_OK;
+}
+
+BOOL oa_precise(Host *s) { return s->timer!=NULL; }
+// Wake for capture or the next packet/pump deadline. Drain any auto-reset
+// capture event we consume before returning to the Bluetooth worker.
+HRESULT oa_wait_audio(Host *s, unsigned micros) {
+    if (!micros) return S_OK;
+    if (micros>4000) micros=4000;
+    LARGE_INTEGER delay;
+    delay.QuadPart=-10LL*micros;
+    if (s->timer && !SetWaitableTimer(s->timer,&delay,0,NULL,NULL,FALSE)) {
+        CloseHandle(s->timer);
+        s->timer=NULL;
+    }
+    HANDLE handles[2]={s->event,s->timer};
+    DWORD rc=WaitForMultipleObjects(s->timer?2:1,handles,FALSE,
+        s->timer?20:(micros+999)/1000);
+    if (rc==WAIT_FAILED) return WINERR();
+    return rc==WAIT_OBJECT_0 ? oa_drain(s,TRUE) : S_OK;
 }
 
 // This process has no authority over the radio. Only its own silent mixer
@@ -375,9 +422,14 @@ static uint64_t endpoint_tag(Endpoint *speaker) {
 }
 uint64_t oa_tag(Host *s) { return endpoint_tag(&s->speaker); }
 
-static BOOL signal_byte(HANDLE output, BYTE value) {
+// OAG2 fixed records: kind/value, then the verification time on a shared clock.
+static BOOL signal_record(HANDLE output, BYTE value) {
+    BYTE record[9];
+    uint64_t tick=GetTickCount64();
+    record[0]=value;
+    memcpy(record+1,&tick,sizeof(tick));
     DWORD written=0;
-    return WriteFile(output,&value,1,&written,NULL) && written==1;
+    return WriteFile(output,record,sizeof(record),&written,NULL) && written==sizeof(record);
 }
 static HRESULT guard_run(Endpoint *speaker, Mixer *m, HANDLE input, HANDLE output, BYTE initial) {
     HRESULT hr;
@@ -393,7 +445,7 @@ static HRESULT guard_run(Endpoint *speaker, Mixer *m, HANDLE input, HANDLE outpu
     CHECK(IAudioEndpointVolume_SetMasterVolumeLevelScalar(speaker->volume,initial/100.0f,NULL));
     CHECK(ensure_mute(speaker));
     CHECK(IAudioEndpointVolume_GetMasterVolumeLevelScalar(speaker->volume,&last));
-    ready=signal_byte(output,0xfe);
+    ready=signal_record(output,0xfe);
     while (ready) {
         DWORD available=0;
         if (!PeekNamedPipe(input,NULL,0,NULL,&available,NULL)) break;
@@ -424,7 +476,7 @@ static HRESULT guard_run(Endpoint *speaker, Mixer *m, HANDLE input, HANDLE outpu
         }
         mirrored=level;
         if (level!=shown) {
-            if (!signal_byte(output,(BYTE)level)) break;
+            if (!signal_record(output,(BYTE)level)) break;
             shown=level;
         }
         if (GetTickCount64()>=next_check) {
@@ -432,7 +484,7 @@ static HRESULT guard_run(Endpoint *speaker, Mixer *m, HANDLE input, HANDLE outpu
             // Confirm after handling hardware-level changes. The streaming
             // worker need not make a blocking endpoint query per packet.
             CHECK(ensure_mute(speaker));
-            if (!signal_byte(output,0xfd)) break;
+            if (!signal_record(output,0xfd)) break;
             next_check=GetTickCount64()+150;
         }
         MsgWaitForMultipleObjectsEx(0,NULL,10,QS_HOTKEY,MWMO_INPUTAVAILABLE);
@@ -446,7 +498,7 @@ int oa_guard(void) {
     if (GetFileType(input)!=FILE_TYPE_PIPE || GetFileType(output)!=FILE_TYPE_PIPE) return 2;
     BYTE header[13]; DWORD n=0;
     if (!ReadFile(input,header,sizeof(header),&n,NULL) || n!=sizeof(header)
-        || memcmp(header,"OAG1",4)!=0 || header[4]>30) return 2;
+        || memcmp(header,"OAG2",4)!=0 || header[4]>30) return 2;
     uint64_t requested=0;
     memcpy(&requested,header+5,sizeof(requested));
     if (FAILED(CoInitializeEx(NULL,COINIT_MULTITHREADED))) return 3;
@@ -454,7 +506,11 @@ int oa_guard(void) {
     HRESULT hr=endpoint_open(&speaker);
     if (SUCCEEDED(hr)) {
         if (endpoint_tag(&speaker)!=requested) hr=AUDCLNT_E_DEVICE_INVALIDATED;
-        else hr=guard_run(&speaker,&mixer,input,output,header[4]);
+        else {
+            HANDLE task=oa_audio_priority();
+            hr=guard_run(&speaker,&mixer,input,output,header[4]);
+            oa_audio_revert(task);
+        }
     }
     mixer_close(&mixer);
     endpoint_close(&speaker);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #![windows_subsystem = "windows"]
 mod phone;
+mod startup;
 mod store;
 mod ui;
 mod worker;
@@ -28,6 +29,7 @@ struct App {
     selected: String,
     options: Options,
     startup: i32,
+    xbox: bool,
     runner: Option<Run>,
     view: View,
     offset: usize,
@@ -45,6 +47,7 @@ struct App {
     stopping: bool,
     ready: bool,
     released: bool,
+    phone_blocked: bool,
     waiting: bool,
     closing: bool,
     can_import: bool,
@@ -68,6 +71,7 @@ impl App {
             selected,
             options,
             startup: unsafe { oa_startup(-1) },
+            xbox: false,
             runner: None,
             view: View::Home,
             offset: 0,
@@ -85,6 +89,7 @@ impl App {
             stopping: false,
             ready: false,
             released: false,
+            phone_blocked: false,
             waiting: false,
             closing: false,
             can_import: store::stable().is_some(),
@@ -133,10 +138,17 @@ impl App {
             View::Settings | View::Sets => HOME,
             View::Edit(..) => NAME,
             View::New => SCAN,
-            View::Phone => FIND_PHONE,
+            View::Phone if self.phone_blocked => RETRY_PHONE,
+            View::Phone if self.phone_path().is_file() && !self.busy() => CHECK_PHONE,
+            View::Phone if !self.busy() => FIND_PHONE,
+            View::Phone => HOME,
             View::Recovery => VERIFY,
             _ => 1,
         };
+        if matches!(view, View::Settings) {
+            self.startup = unsafe { oa_startup(-1) };
+            self.xbox = startup::task(None).unwrap_or(false);
+        }
         self.view = view;
     }
     fn level(&mut self, value: u8) {
@@ -169,7 +181,7 @@ impl App {
             Job::Setup => "Preparing Bluetooth…",
             Job::Enroll(..) => "Pairing…",
             Job::Scan => "Scanning…",
-            Job::FindPhone | Job::Pin(_) => "Checking iPhone…",
+            Job::FindPhone | Job::CheckPhone | Job::Pin(_) => "Checking iPhone…",
         }
         .into();
         if matches!(job, Job::Listen(..)) {
@@ -204,6 +216,7 @@ impl App {
         let stopped = self.stopping;
         self.stopping = false;
         self.released = false;
+        self.phone_blocked = false;
         self.clear_links();
         self.status = "Disconnected".into();
         if matches!(job, Job::Enroll(..)) {
@@ -224,6 +237,7 @@ impl App {
             Job::Setup => self.info = "Bluetooth helper ready.".into(),
             Job::Uninstall => self.info = "Native helper removed.".into(),
             Job::Restore => self.info = "Windows Bluetooth is active.".into(),
+            Job::CheckPhone => self.info = "The saved iPhone responded. Both media controls are available.".into(),
             Job::Probe => {
                 self.info = "Audio output, Bluetooth radio and helper checks passed.".into()
             }
@@ -289,6 +303,7 @@ impl App {
                 }
                 if s.starts_with("Resuming") || s.starts_with("Checking iPhone") {
                     self.released = false;
+                    self.phone_blocked = false;
                     self.info.clear()
                 }
                 self.waiting = s == "Waiting for Windows audio";
@@ -311,6 +326,7 @@ impl App {
                 Event::Ready(live, mono) => {
                     self.ready = true;
                     self.released = false;
+                    self.phone_blocked = false;
                     self.peaks = [0; 2];
                     self.status = if mono {
                         "One aid · reconnecting"
@@ -324,6 +340,13 @@ impl App {
                 Event::Released(reason) => {
                     self.clear_links();
                     self.released = true;
+                    self.phone_blocked = false;
+                    self.info = reason;
+                }
+                Event::PhoneBlocked(reason) => {
+                    self.clear_links();
+                    self.released = true;
+                    self.phone_blocked = true;
                     self.info = reason;
                 }
                 Event::Phone(id, name) => self.candidate = Some((id, name)),
@@ -356,7 +379,7 @@ impl App {
             match (id-ROW)%3{
                 0=>self.select(&pair.key)?,
                 1=>self.go(View::Edit(pair.key,pair.name,false)),
-                2=>if confirm("Remove saved pair?",&format!("Remove “{}” and its two pairing records from this preview? You may need to pair again. Your Windows Bluetooth pairings are unchanged.",pair.name)){
+                2=>if confirm("Remove saved pair?",&format!("Remove both hearing aids in “{}” from OpenASHA? You may need to pair them again. Windows pairings will stay in place.",pair.name)){
                     if self.options.auto==pair.key{
                         let mut o=self.options.clone();o.auto.clear();o.save(&self.root)?;self.options=o
                     }
@@ -395,7 +418,7 @@ impl App {
             let mask = match id {
                 PRIMARY => 1 | 2 | 64,
                 MUTE => 4,
-                RELEASE => 8 | 16,
+                RELEASE | RETRY_PHONE => 8 | 16 | 512,
                 _ => 0,
             };
             if (self.desktop_flags() ^ value) & mask != 0 {
@@ -416,14 +439,36 @@ impl App {
             SETS=>{self.refresh()?;self.go(View::Sets);unsafe{oa_display(1)}},
             QUICK=>unsafe{oa_display(3)},
             TASKBAR=>unsafe{oa_settings(3)},
-            SETTINGS=>{self.startup=unsafe{oa_startup(-1)};self.go(View::Settings);unsafe{oa_display(1)}},
+            SETTINGS=>{self.go(View::Settings);unsafe{oa_display(1)}},
             DETAIL=>{self.go(View::Details);unsafe{oa_display(1)}},
             MIXER=>unsafe{oa_settings(1)},SOUND=>unsafe{oa_settings(0)},SIGNIN=>unsafe{oa_settings(2)},
             PRIMARY if self.busy()=>{if self.interruptible(){self.stop()}},
             PRIMARY if self.pair().is_none()=>{self.go(View::New);unsafe{oa_display(1)}},
             PRIMARY=>self.start(Job::Listen(self.selected.clone(),self.options.wait,false))?,
+            RETRY_PHONE if self.phone_blocked && self.released && !self.stopping=>{
+                if let Some(run)=&self.runner {
+                    run.cmd.direct_once.store(false,SeqCst);
+                    run.cmd.release.store(false,SeqCst);
+                    self.phone_blocked=false;
+                    self.released=false;
+                    self.status="Checking iPhone playback…".into();
+                    if matches!(self.view,View::Phone){self.go(View::Home)}
+                }
+            },
             RELEASE=>if let Some(run)=&self.runner{
-                if self.released||self.ready{run.cmd.release.store(!self.released,SeqCst);self.released=false;self.ready=false;self.status="Switching audio…".into()}
+                if self.released||self.ready{
+                    if self.released && self.phone_blocked {
+                        if !confirm("Use PC once?", "Pause phone media first. Connect without controlling the iPhone this time? Your phone priority setting will be kept.") {
+                            return Ok(());
+                        }
+                        run.cmd.direct_once.store(true,SeqCst);
+                    }
+                    run.cmd.release.store(!self.released,SeqCst);
+                    self.phone_blocked=false;
+                    self.released=false;
+                    self.ready=false;
+                    self.status="Switching audio…".into()
+                }
             },
             MUTE=>self.level(if self.volume==0{self.previous}else{0}),
             SLIDER=>self.level(value.clamp(0,100)as u8),
@@ -434,7 +479,7 @@ impl App {
                 }
             },
             IMPORT if !self.busy()=>{
-                if confirm("Copy saved pairs?","Copy encrypted hearing aid pairings from the installed OpenASHA to this preview? The originals are unchanged. Phone priority and startup preferences stay separate."){
+                if confirm("Copy saved pairs?","Import hearing aids from OpenASHA 0.1.x? The original pairings, iPhone priority and startup settings will stay in place."){
                     let count=store::import(&self.root)?;self.refresh()?;self.go(View::Sets);
                     self.info=match count{0=>"No new complete pairs to copy.".into(),1=>"Copied one saved pair.".into(),_=>format!("Copied {count} pairs.")};
                 }
@@ -458,13 +503,19 @@ impl App {
             START..=52=>{
                 self.startup=unsafe{oa_startup(id-START)};
                 if self.startup<0{return Err("Check the OpenASHA Native shortcut in Windows startup.".into())}
-                self.info="Startup saved for this preview. Check Start at log in for Xbox mode.".into();
+                if self.startup==0 && self.xbox {self.xbox=startup::task(Some(false))?;}
+                self.info="Sign-in preference saved.".into();
             }
-            PHONE=>self.go(View::Phone),
+            XBOX if self.startup>0 || self.xbox=>{
+                self.xbox=startup::task(Some(!self.xbox))?;
+                self.info=if self.xbox {"Xbox mode sign-in task enabled."}else{"Xbox mode sign-in task off."}.into();
+            }
+            PHONE=>{self.go(View::Phone);unsafe{oa_display(1)}},
+            CHECK_PHONE if !self.busy() && self.phone_path().is_file()=>self.start(Job::CheckPhone)?,
             FIND_PHONE if !self.busy()=>{
                 let path=self.phone_path();
                 if path.exists(){
-                    if confirm("Turn off iPhone priority?","Forget the media control preference for this preview? The phone stays paired in Windows."){
+                    if confirm("Turn off iPhone priority?","OpenASHA will stop controlling iPhone playback. The phone stays paired in Windows."){
                         std::fs::remove_file(path).map_err(|e|e.to_string())?;self.candidate=None
                     }
                 }else{self.candidate=None;self.start(Job::FindPhone)?}
@@ -481,13 +532,13 @@ impl App {
                 }
             }
             PREPARE if !self.busy()=>{
-                if confirm("Set up Bluetooth?","Check for the existing helper and prepare the radio service if needed? A new service requires administrator approval. This does not start playback."){
+                if confirm("Set up Bluetooth helper?","Install the helper or update an older one for restart recovery? Windows will ask for approval if a change is needed."){
                     self.start(Job::Setup)?
                 }
             }
             VERIFY if !self.busy()=>self.start(Job::Probe)?,
             UNINSTALL if !self.busy()=>{
-                if confirm("Remove the native Bluetooth helper?","This removes only the native preview service. Keep it installed if another copy uses it. Windows may request administrator approval."){
+                if confirm("Remove Bluetooth helper?","All copies of OpenASHA on this PC use the same helper. Playback will require setting it up again."){
                     self.start(Job::Uninstall)?
                 }
             }
@@ -532,6 +583,9 @@ impl App {
     }
 }
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--recover-radio")) {
+        std::process::exit(worker::recover_radio())
+    }
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--audio-guard")) {
         std::process::exit(asha_audio::guard_main())
     }
@@ -545,7 +599,11 @@ fn main() {
     if unsafe { RoInitialize(RO_INIT_SINGLETHREADED) }.is_err() {
         return;
     }
-    if unsafe { oa_init() } == 1 {
+    let fallback = std::env::args_os().any(|s| s == "--xbox-signin");
+    let mode = if fallback { unsafe { oa_startup(-1) } } else { 1 };
+    // Task registration alone cannot start a disabled or different installation.
+    if mode > 0 && unsafe { oa_init(fallback as i32) } == 1 {
+        let tray = tray || mode == 2;
         App::new(root).run(tray, setup);
         unsafe { oa_destroy() }
     }

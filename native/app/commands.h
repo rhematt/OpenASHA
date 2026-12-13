@@ -23,6 +23,7 @@
 #define CMD_QUICK 45
 #define CMD_TASKBAR 46
 #define CMD_RENAME 47
+#define CMD_RETRY_PHONE 49
 #define CMD_HIDE 2001
 #define CMD_UNDO 2002
 #define CMD_CUT 2003

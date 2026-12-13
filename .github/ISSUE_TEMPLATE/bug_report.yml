@@ -10,7 +10,7 @@ body:
     id: version
     attributes:
       label: OpenASHA version and installation method
-      placeholder: v0.2.2-preview.1, Windows x64 MSI
+      placeholder: v0.2.3-preview.1, Windows x64 MSI
     validations:
       required: true
   - type: textarea

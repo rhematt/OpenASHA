@@ -5,7 +5,7 @@ Use the [native development guide](../native/DEVELOPMENT.md) for the toolchain, 
 ~~~powershell
 git clone https://github.com/rhematt/OpenASHA.git
 Set-Location OpenASHA
-git switch --detach v0.2.2-preview.1
+git switch --detach v0.2.3-preview.1
 .\native\build.cmd
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 Get-ChildItem .\build\native\OpenASHA-Native-x64.*

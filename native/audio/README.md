@@ -22,6 +22,14 @@ The app's Cargo lockfile determines versions for the integrated build. The `cc` 
 - `muted_player()` checks whether a muted audio session has a measurable signal. This instantaneous hint can miss intermittent sounds. It collects no application names or process identifiers.
 - Drop `Audio` to release the guard. Pause media first because Windows playback can return to the speakers.
 
+## Timing
+
+The worker and the separate guard each request the Windows MMCSS Audio task for their active scope. If Windows declines, they keep normal scheduling. On the streaming worker, call `wait_for_frame()` when polling returns no frame. A high-resolution waitable timer or the capture event wakes it within the requested interval, capped at 4 ms so the radio also gets serviced. The fallback waits on the event with a millisecond timeout. Capture and radio access stay on the owning thread. Synchronous signal-strength reads run while connected and idle.
+
+After ASHA Start, rebase the cadence with `after_start()`. Call `verify_output()` immediately before transmission, and `sent()` with the completion time. The nominal period is 20 ms. The next deadline stays at least 16 ms after the previous send. Late wakes skip elapsed deadlines instead of bursting packets.
+
+The OAG2 handshake and nine-byte replies are private to the two processes in the same executable. Each reply contains a status or volume byte and a little-endian 64-bit Windows tick count. Only the initial ready reply and verified mute heartbeats count as protection. After one second without fresh proof, the parent must independently verify the original default endpoint and mute within 80 ms. It repeats that check at least every 80 ms while sending. A failed check, lost child, invalid record or three seconds without a guard confirmation stops the session. A parent check cannot extend the three-second deadline.
+
 ## Signal path
 
 Process loopback excludes the current process tree. The client requests 48 kHz stereo PCM16 and retains three complete 20 ms blocks plus a partial block. A 145-tap Blackman-windowed low-pass FIR decimates by three, with 1.5 ms group delay. Independent G.722 predictor states encode 320 samples per side at 64 kbit/s. A source peak of eight PCM counts marks activity. Underruns supply silence.

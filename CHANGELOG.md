@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.3 preview 1](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.3-preview.1) · 13 December 2026
+
+- Fixed overlapping battery and volume labels when the window opens maximized or changes size.
+- Added dashboard access to iPhone priority, a connection check and a retry action. Startup now opens the saved Apple Media Service directly.
+- Added an optional Xbox mode sign-in task for Windows handhelds.
+- Improved audio scheduling and speaker mute checks during playback.
+- Added early shutdown restoration and recovery of interrupted Bluetooth sessions. After upgrading, use **Help → Setup and recovery → Set up helper** once.
+
 ## [0.2.2 preview 1](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.2-preview.1) · 12 December 2026
 
 - Fixed an MSI failure during AppSearch. Windows Installer now finds the table required for the Windows build check. The package generator verifies that the lookup columns are queryable before publishing an MSI.

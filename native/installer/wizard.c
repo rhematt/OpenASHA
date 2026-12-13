@@ -81,7 +81,7 @@ void wizard(void) {
         row("%s\tFooterRule\tLine\t0\t211\t378\t1\t7\t\t\t\t",page);
     }
     note("Welcome","Intro",62,"{\\Lead}Windows 11 preview   /   " VERSION);
-    note("Welcome","Install",99,"Install the preview for this Windows account. Your existing OpenASHA app, startup and saved hearing aids stay in place.");
+    note("Welcome","Install",99,"Install or update OpenASHA Native for this Windows account. Saved hearing aids and settings are preserved.");
     note("Welcome","Bluetooth",150,"This installer leaves Bluetooth running. Connecting later takes over the supported radio and pauses its other Bluetooth devices.");
     button("Welcome","Next",190,"&Next >","Cancel");
     button("Welcome","Cancel",274,"Cancel","Next");
@@ -89,7 +89,7 @@ void wizard(void) {
     navigation("License","Next","&Next >");
     note("Review","Folder",63,"{\\Lead}Install folder");
     note("Review","Location",88,"[AppDir]");
-    note("Review","Info",143,"Open OpenASHA Native from Start after installation. The app will request administrator approval only if it needs to install a radio helper.");
+    note("Review","Info",143,"Launch OpenASHA Native from Start. Installing or updating the Bluetooth helper requires administrator approval.");
     navigation("Review","Install","&Install");
     note("Maintenance","Instructions",62,"Choose Repair to reinstall files, or Remove to uninstall this preview.");
     note("Maintenance","Data",127,"Your saved hearing aids and the Bluetooth helper are kept separately.");
@@ -99,7 +99,7 @@ void wizard(void) {
     note("ConfirmRepair","RepairInfo",70,"Close the app before restoring its files and Start menu shortcut. Your hearing aid pairings and settings stay in place.");
     navigation("ConfirmRepair","Repair","&Repair");
     note("ConfirmRemove","RemoveInfo",70,"Turn off startup in OpenASHA Native, stop playback and exit the app before continuing.");
-    note("ConfirmRemove","Keep",130,"Removal keeps your settings, saved hearing aids and Bluetooth helper. Your original OpenASHA installation is unaffected.");
+    note("ConfirmRemove","Keep",130,"Your settings, saved hearing aids and Bluetooth helper will remain on this PC.");
     navigation("ConfirmRemove","Remove","Re&move");
     note("Progress","Hint",65,"Windows Installer is updating the preview for this account.");
     note("Progress","Action",111,"");

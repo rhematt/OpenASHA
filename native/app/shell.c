@@ -7,6 +7,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
+#include <sddl.h>
 #include <shellapi.h>
 #include <wincrypt.h>
 #include <objbase.h>
@@ -31,6 +32,8 @@ typedef struct {
     int id,kind,x,y,w,h,style,value,enabled;
     WCHAR text[520];
     HWND hwnd;
+    RECT placed;
+    BOOL positioned;
 } Item;
 typedef struct {
     HWND hwnd;
@@ -149,7 +152,7 @@ static void paint(Page *p){
         }
     }
     BitBlt(dest,0,0,all.right,all.bottom,dc,0,0,SRCCOPY);
-    SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);DeleteDC(dest);EndPaint(p->hwnd,&ps);
+    SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);EndPaint(p->hwnd,&ps);
 }
 static void owner(Page *p,DRAWITEMSTRUCT *d){
     Item *i=(Item *)GetWindowLongPtr(d->hwndItem,GWLP_USERDATA); if(!i)return;
@@ -249,6 +252,8 @@ static void showQuick(void){
 }
 static void reposition(Page *p){
     RECT client; GetClientRect(p->hwnd,&client);
+    if(client.right<=0||client.bottom<=0||IsIconic(p->hwnd))return;
+    BOOL moved=FALSE;
     if(p==&mainPage){
         int height=MulDiv(client.bottom,96,p->dpi);
         p->scroll=min(max(p->scroll,0),max(0,p->total-height));
@@ -261,9 +266,17 @@ static void reposition(Page *p){
     for(int k=0;k<p->n;k++){
         Item *i=&p->controls[k];if(!i->hwnd)continue;
         RECT r=bounds(p,i);
-        SetWindowPos(i->hwnd,NULL,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW);
+        if(i->positioned && EqualRect(&r,&i->placed))continue;
+        // On maximize, the new location may still contain pixels from a
+        // different label. Never copy them into an owner-painted child.
+        i->positioned=SetWindowPos(i->hwnd,NULL,r.left,r.top,r.right-r.left,r.bottom-r.top,
+            SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOCOPYBITS);
+        i->placed=r;
+        moved=TRUE;
     }
-    InvalidateRect(p->hwnd,NULL,FALSE);
+    // WS_CLIPCHILDREN excludes the child surfaces from a parent repaint.
+    // Redraw them on reflow, but not on every level-meter sample.
+    RedrawWindow(p->hwnd,NULL,NULL,RDW_INVALIDATE|(moved?RDW_ALLCHILDREN:RDW_NOCHILDREN));
 }
 static void ensureFocus(Page *p){
     HWND child=GetFocus();if(!child||GetParent(child)!=p->hwnd)return;
@@ -321,6 +334,7 @@ static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
         RECT *r=(RECT*)l;p->dpi=HIWORD(w);fonts(p);
         if(p==&mainPage)styleBar(hwnd);
         SetWindowPos(hwnd,NULL,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER|SWP_NOACTIVATE);
+        RedrawWindow(hwnd,NULL,NULL,RDW_INVALIDATE|RDW_ALLCHILDREN);
         PostMessage(hwnd,CLICK,REDRAW,0);break;
     }
     case WM_ACTIVATE:
@@ -338,7 +352,10 @@ static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
         break;
     case WM_SIZE:
         if(w==SIZE_MINIMIZED && p==&mainPage&&hideMin&&registered)ShowWindow(hwnd,SW_HIDE);
-        else if(w!=SIZE_MINIMIZED&&p->dpi)PostMessage(hwnd,CLICK,REDRAW,0);
+        else if(w!=SIZE_MINIMIZED&&p->dpi){
+            RedrawWindow(hwnd,NULL,NULL,RDW_INVALIDATE|RDW_ALLCHILDREN);
+            PostMessage(hwnd,CLICK,REDRAW,0);
+        }
         break;
     case WM_MOUSEWHEEL:if(p==&mainPage){p->scroll-=GET_WHEEL_DELTA_WPARAM(w)/WHEEL_DELTA*52;reposition(p);}return 0;
     case WM_VSCROLL:if(p==&mainPage){
@@ -370,7 +387,7 @@ static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
         if(!l && p==&mainPage && HIWORD(w)<=1){menuAction(LOWORD(w));return 0;}
         if(HIWORD(w)==BN_CLICKED&&l){
             UINT id=LOWORD(w);
-            if(id==CMD_PRIMARY||id==CMD_PHONE||id==CMD_MUTE)desktopCommand(id,stateFlags);
+            if(id==CMD_PRIMARY||id==CMD_PHONE||id==CMD_MUTE||id==CMD_RETRY_PHONE)desktopCommand(id,stateFlags);
             else PostMessage(hwnd,CLICK,id,0);
             return 0;
         }
@@ -397,13 +414,25 @@ static BOOL initPage(Page *p,int width,int height,DWORD style,DWORD ex){
     int round=2;DwmSetWindowAttribute(hwnd,33,&round,sizeof(round));
     return TRUE;
 }
-int oa_init(void){
+int oa_user_sid(WCHAR *buf,UINT cap){
+    HANDLE token=NULL;
+    if(!OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token))return 0;
+    union { TOKEN_USER user; BYTE bytes[sizeof(TOKEN_USER)+SECURITY_MAX_SID_SIZE]; } info;
+    DWORD n=0; LPWSTR sid=NULL; int len=0;
+    if(GetTokenInformation(token,TokenUser,&info,sizeof(info),&n) &&
+       ConvertSidToStringSidW(info.user.User.Sid,&sid)){
+        if(SUCCEEDED(StringCchCopyW(buf,cap,sid)))len=lstrlenW(buf);
+        LocalFree(sid);
+    }
+    CloseHandle(token);return len;
+}
+int oa_init(int quietDuplicate){
     instance=GetModuleHandle(NULL);
     singleton=CreateMutex(NULL,FALSE,L"Local\\OpenASHA-Native-UI");
     if(!singleton)return -1;
     if(GetLastError()==ERROR_ALREADY_EXISTS){
         HWND other=FindWindow(L"OpenASHA.Native.Window",L"OpenASHA  ·  Native preview");
-        if(other)PostMessage(other,ACTIVATE,0,0);
+        if(other && !quietDuplicate)PostMessage(other,ACTIVATE,0,0);
         return 0;
     }
     INITCOMMONCONTROLSEX ic={sizeof(ic),ICC_STANDARD_CLASSES|ICC_BAR_CLASSES};InitCommonControlsEx(&ic);
@@ -463,7 +492,8 @@ void oa_item(int id,int kind,int x,int y,int w,int h,int style,int value,int ena
         if(kind==SLIDE){type=TRACKBAR_CLASS;flags=WS_CHILD|WS_TABSTOP|TBS_NOTICKS|TBS_TRANSPARENTBKGND;}
         if(kind==LABEL||kind==GLYPH){type=L"STATIC";flags=WS_CHILD|SS_LEFT|SS_NOPREFIX;}
         if(kind==CHECK)flags=WS_CHILD|WS_TABSTOP|BS_AUTOCHECKBOX;
-        i->hwnd=CreateWindowEx(ex,type,text,flags,0,0,0,0,p->hwnd,(HMENU)(INT_PTR)id,instance,NULL);
+        i->positioned=FALSE;
+        i->hwnd=CreateWindowEx(ex,type,text,flags|WS_CLIPSIBLINGS,0,0,0,0,p->hwnd,(HMENU)(INT_PTR)id,instance,NULL);
         if(!i->hwnd)return;
         SetWindowLongPtr(i->hwnd,GWLP_USERDATA,(LONG_PTR)i);
         if(kind==LABEL||kind==GLYPH||kind==CHECK)SetWindowSubclass(i->hwnd,skin,1,(DWORD_PTR)p);

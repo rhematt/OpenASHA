@@ -9,7 +9,7 @@ fn main() {
         .warnings(true)
         .flag_if_supported("/guard:cf")
         .compile("asha_wasapi");
-    for name in ["mmdevapi", "ole32", "uuid", "user32"] {
+    for name in ["mmdevapi", "ole32", "uuid", "user32", "avrt"] {
         println!("cargo:rustc-link-lib={name}");
     }
 }

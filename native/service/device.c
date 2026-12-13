@@ -130,20 +130,24 @@ static DWORD select_driver(HDEVINFO devices, SP_DEVINFO_DATA *dev, const Binding
     }
 }
 
-static DWORD app_interface(HDEVINFO devices, SP_DEVINFO_DATA *dev, bool add) {
+static DWORD app_interface(HDEVINFO devices, SP_DEVINFO_DATA *dev, bool add, bool inspect) {
     HKEY key = SetupDiOpenDevRegKey(devices, dev, DICS_FLAG_GLOBAL, 0, DIREG_DEV,
-                                    KEY_QUERY_VALUE | KEY_SET_VALUE);
+                                    inspect ? KEY_QUERY_VALUE : KEY_QUERY_VALUE | KEY_SET_VALUE);
     if (key == (HKEY)INVALID_HANDLE_VALUE) return failure();
     static const WCHAR name[] = L"DeviceInterfaceGUIDs";
     WCHAR current[ARRAYSIZE(app_ids)] = {0};
     DWORD type = 0, bytes = sizeof current;
     LONG rc = RegQueryValueExW(key, name, NULL, &type, (BYTE*)current, &bytes);
-    if (rc == ERROR_FILE_NOT_FOUND) {
+    bool match = !rc && type == REG_MULTI_SZ && bytes == sizeof app_ids &&
+                 !memcmp(current, app_ids, bytes);
+    if (inspect) {
+        rc = match ? ERROR_SUCCESS : ERROR_INVALID_STATE;
+    } else if (rc == ERROR_FILE_NOT_FOUND) {
         rc = add ? RegSetValueExW(key, name, 0, REG_MULTI_SZ, (const BYTE*)app_ids, sizeof app_ids)
                  : ERROR_SUCCESS;
     } else if (rc == ERROR_SUCCESS || rc == ERROR_MORE_DATA) {
         // Never overwrite a registration or remove another application's IDs.
-        if (rc || type != REG_MULTI_SZ || bytes != sizeof app_ids || memcmp(current, app_ids, bytes))
+        if (!match)
             rc = add ? ERROR_ALREADY_EXISTS : ERROR_SUCCESS;
         else if (!add) rc = RegDeleteValueW(key, name);
     }
@@ -165,8 +169,14 @@ static DWORD operate(HDEVINFO devices, SP_DEVINFO_DATA *dev, const Binding *bind
         return usb && running && CM_Get_Device_Interface_List_SizeW(&chars, &app, (PWSTR)binding->node,
             CM_GET_DEVICE_INTERFACE_LIST_PRESENT)==CR_SUCCESS && chars > 1 ? ERROR_SUCCESS : ERROR_NOT_READY;
     }
-    if (op == RestoreRadio) {
-        if (original && running) return app_interface(devices, dev, false);
+    if (op == CheckOwned || op == RecoverOwned) {
+        // A generic USB driver alone does not establish ownership. Restrict
+        // automatic repair to this installation's node and exact registration.
+        if (!usb) return ERROR_INVALID_STATE;
+        DWORD owned = app_interface(devices, dev, false, true);
+        if (owned || op == CheckOwned) return owned;
+    } else if (op == RestoreRadio) {
+        if (original && running) return app_interface(devices, dev, false, false);
         if (!original && !usb) {
             ULONG status, problem;
             // Missing properties alone are not proof of an unbound driver.
@@ -182,10 +192,10 @@ static DWORD operate(HDEVINFO devices, SP_DEVINFO_DATA *dev, const Binding *bind
     SP_DRVINFO_DATA_W selected = {0};
     DWORD rc = select_driver(devices, dev, binding, generic, &selected);
     if (rc || op == CheckWinUSB || op == CheckOEM) return rc;
-    if (generic && (rc = app_interface(devices, dev, true)) != 0) return rc;
+    if (generic && (rc = app_interface(devices, dev, true, false)) != 0) return rc;
     BOOL reboot = FALSE;
     if (!DiInstallDevice(NULL, devices, dev, &selected, 0, &reboot)) return failure();
-    if (!generic && (rc = app_interface(devices, dev, false)) != 0) return rc;
+    if (!generic && (rc = app_interface(devices, dev, false, false)) != 0) return rc;
     return reboot ? ERROR_SUCCESS_REBOOT_REQUIRED : ERROR_SUCCESS;
 }
 

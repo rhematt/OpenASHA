@@ -5,6 +5,8 @@
 // passed across the service boundary. Never call the blocking APIs on the UI
 // thread. Join the heartbeat thread before releasing an acquired lease.
 int __cdecl oa_radio_check(void);     // Read-only OEM binding and service check.
+int __cdecl oa_radio_stranded(void);  // Read-only check for our idle WinUSB binding.
+int __cdecl oa_radio_recover(void);   // Restore only. Never starts a playback lease.
 int __cdecl oa_radio_start(void);     // Acquire one exclusive lease.
 int __cdecl oa_radio_heartbeat(void); // Call every 3 s while the lease is held.
 int __cdecl oa_radio_stop(void);      // Stop only our lease and verify restoration.

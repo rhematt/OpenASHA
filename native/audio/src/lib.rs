@@ -3,6 +3,8 @@
 //! The guard runs in a second instance of the application, with no access
 //! to the hearing-aid keys. Dispatch --audio-guard before starting the GUI.
 mod dsp;
+mod timing;
+use timing::{Cadence, MuteWatch, FRESH_MS};
 
 use std::{
     ffi::c_void,
@@ -17,7 +19,7 @@ use std::{
 const BLOCK: Duration = Duration::from_millis(20);
 const READY: u8 = 0xfe;
 const PROTECTED: u8 = 0xfd;
-const GUARD_TIMEOUT: Duration = Duration::from_secs(1);
+const RECORD: usize = 9;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 extern "C" {
@@ -31,7 +33,25 @@ extern "C" {
     fn oa_close(ctx: *mut c_void);
     fn oa_guard() -> i32;
     fn oa_pending(pipe: *mut c_void) -> i32;
+    fn oa_ticks() -> u64;
+    fn oa_verify_mute(ctx: *mut c_void) -> i32;
+    fn oa_precise(ctx: *mut c_void) -> i32;
+    fn oa_wait_audio(ctx: *mut c_void, micros: u32) -> i32;
+    fn oa_audio_priority() -> *mut c_void;
+    fn oa_audio_revert(task: *mut c_void);
 }
+
+/// MMCSS registration must be released on the thread that acquired it.
+pub struct AudioPriority(*mut c_void);
+impl AudioPriority {
+    pub fn enter() -> Self { Self(unsafe { oa_audio_priority() }) }
+    pub fn active(&self) -> bool { !self.0.is_null() }
+}
+impl Drop for AudioPriority {
+    fn drop(&mut self) { unsafe { oa_audio_revert(self.0) } }
+}
+
+fn ticks() -> u64 { unsafe { oa_ticks() } }
 
 fn check(hr: i32, message: &str) -> Result<(), String> {
     match hr as u32 {
@@ -83,7 +103,7 @@ struct Guard {
     requested: u8,
     actual: u8,
     armed: bool,
-    confirmed: Instant,
+    watch: MuteWatch,
     pending: Option<u8>,
 }
 
@@ -103,7 +123,7 @@ impl Guard {
             requested: initial,
             actual: initial,
             armed: false,
-            confirmed: Instant::now(),
+            watch: MuteWatch::default(),
             pending: None,
         })
     }
@@ -128,34 +148,22 @@ impl Guard {
         if available < 0 {
             return Err("Speaker protection stopped. Check Windows output.".into());
         }
-        if available == 0 {
+        // Do not consume a partial write. PeekNamedPipe reports bytes,
+        // including the tail of a record that may still be arriving.
+        let records = available as usize / RECORD;
+        if records == 0 {
             return Ok(None);
         }
-        let mut data = [0u8; 128];
-        let len = if handshake {
-            1
-        } else {
-            (available as usize).min(data.len())
-        };
+        let mut data = [0u8; RECORD * 512];
+        let len = if handshake { RECORD } else { records.min(512) * RECORD };
         pipe.read_exact(&mut data[..len])
             .map_err(|_| "Speaker control closed")?;
-        if handshake {
-            return Ok(Some(data[0]));
-        }
-        let mut level = None;
-        for byte in &data[..len] {
-            match *byte {
-                PROTECTED => self.confirmed = Instant::now(),
-                v @ 0..=100 => level = Some(v),
-                _ => return Err("Unexpected speaker control response.".into()),
-            }
-        }
-        Ok(level)
+        decode_records(&data[..len], handshake, ticks(), &mut self.watch)
     }
 
     fn handshake(&mut self, host: &Host) -> Result<(), String> {
         let mut message = [0; 13];
-        message[..4].copy_from_slice(b"OAG1");
+        message[..4].copy_from_slice(b"OAG2");
         message[4] = self.actual;
         // SAFETY: the host is live and owns the endpoint identifier.
         message[5..].copy_from_slice(&unsafe { oa_tag(host.0.as_ptr()) }.to_le_bytes());
@@ -165,7 +173,6 @@ impl Guard {
             if let Some(status) = self.read(true)? {
                 if status == READY {
                     self.armed = true;
-                    self.confirmed = Instant::now();
                     return Ok(());
                 }
                 break;
@@ -175,11 +182,23 @@ impl Guard {
         Err("Could not confirm speaker mute. Check Windows audio.".into())
     }
 
-    fn update(&mut self, volume: u8, notify: &mut dyn FnMut(&str)) -> Result<(), String> {
-        let reported = self.read(false)?.or(self.pending.take());
-        if self.confirmed.elapsed() > GUARD_TIMEOUT {
-            return Err("Speaker protection stopped responding. Check Windows output.".into());
+    fn ensure(&mut self, host: &Host) -> Result<(), String> {
+        if !matches!(self.child.try_wait(), Ok(None)) {
+            return Err("Speaker protection exited. Check Windows output.".into());
         }
+        self.watch.ensure(ticks(), || {
+            // Use the parent's original endpoint, only on a missed heartbeat.
+            check(unsafe { oa_verify_mute(host.0.as_ptr()) }, "Speaker mute not confirmed")?;
+            if !matches!(self.child.try_wait(), Ok(None)) {
+                return Err("Speaker protection exited during verification.".into());
+            }
+            Ok(ticks())
+        })
+    }
+
+    fn update(&mut self, host: &Host, volume: u8, notify: &mut dyn FnMut(&str)) -> Result<(), String> {
+        let reported = self.read(false)?.or(self.pending.take());
+        self.ensure(host)?;
         // A delayed UI acknowledgement should not overwrite a newer hardware
         // volume change that arrived during the same polling interval.
         if volume == self.actual {
@@ -225,6 +244,26 @@ impl Guard {
     }
 }
 
+fn decode_records(data: &[u8], handshake: bool, now: u64, watch: &mut MuteWatch) -> Result<Option<u8>, String> {
+    let mut level = None;
+    if data.is_empty() || data.len() % RECORD != 0 || (handshake && data.len() != RECORD) {
+        return Err("Incomplete speaker control response.".into());
+    }
+    for item in data.chunks_exact(RECORD) {
+        let stamp = u64::from_le_bytes(item[1..].try_into().unwrap());
+        match (handshake, item[0]) {
+            (true, READY) if now.saturating_sub(stamp) < FRESH_MS => {
+                watch.observe(stamp, now)?;
+                return Ok(Some(READY));
+            }
+            (false, PROTECTED) => watch.observe(stamp, now)?,
+            (false, v @ 0..=100) => level = Some(v),
+            _ => return Err("Unexpected or stale speaker response.".into()),
+        }
+    }
+    Ok(level)
+}
+
 /// One 20 ms stereo block. The ASHA transport supplies the common sequence byte.
 pub struct Frame {
     pub left: [u8; 160],
@@ -248,7 +287,7 @@ pub struct Audio {
     guard: Guard,
     encoder: dsp::Engine,
     mono: bool,
-    deadline: Instant,
+    cadence: Cadence,
 }
 
 impl Audio {
@@ -266,7 +305,7 @@ impl Audio {
             guard,
             encoder: dsp::Engine::new(initial),
             mono: false,
-            deadline: Instant::now(),
+            cadence: Cadence::new(Instant::now()),
         };
         audio.guard.handshake(&audio.host)?;
         // SAFETY: the guard has confirmed mute on this exact speaker.
@@ -274,7 +313,7 @@ impl Audio {
             unsafe { oa_start(audio.host.0.as_ptr()) },
             "Cannot start Windows audio",
         )?;
-        audio.deadline = Instant::now() + BLOCK;
+        audio.cadence = Cadence::new(Instant::now());
         Ok(audio)
     }
 
@@ -288,21 +327,18 @@ impl Audio {
         if volume > 100 {
             return Err("Invalid hearing aid level".into());
         }
-        self.guard.update(volume, notify)?;
+        self.guard.update(&self.host, volume, notify)?;
         let now = Instant::now();
+        let deadline = self.cadence.due();
         // SAFETY: the host is live and accessed only on its owning worker.
         check(
-            unsafe { oa_drain(self.host.0.as_ptr(), (now >= self.deadline).into()) },
+            unsafe { oa_drain(self.host.0.as_ptr(), (now >= deadline).into()) },
             "Windows audio stopped",
         )?;
-        if now < self.deadline {
+        if now < deadline {
             return Ok(None);
         }
-        self.deadline = if now.duration_since(self.deadline) >= BLOCK / 2 {
-            now + BLOCK
-        } else {
-            self.deadline + BLOCK
-        };
+        self.cadence.advance(now);
         let mut pcm = [0i16; 1920];
         let (mut dropped, mut gaps) = (0, 0);
         // SAFETY: oa_read fills exactly 1,920 i16 samples on S_OK. On an
@@ -327,24 +363,34 @@ impl Audio {
     /// Start acknowledgements can take several connection intervals. Arm
     /// the next deadline from the first send to avoid an immediate doublet.
     pub fn after_start(&mut self) {
-        self.deadline = Instant::now() + BLOCK;
+        self.cadence = Cadence::new(Instant::now());
     }
 
-    /// Check the latest mute confirmation from the guard process. Never query
-    /// COM on the streaming path or race the guard handling a volume key.
-    pub fn guard_ok(&mut self) -> bool {
-        if !matches!(self.guard.child.try_wait(), Ok(None)) {
-            return false;
+    pub fn sent(&mut self, when: Instant) { self.cadence.sent(when); }
+
+    pub fn wait_for_frame(&mut self) -> Result<(), String> {
+        let remaining = self.cadence.due().saturating_duration_since(Instant::now());
+        let us = remaining.as_micros().min(4_000) as u32;
+        check(unsafe { oa_wait_audio(self.host.0.as_ptr(), us) }, "Audio timer failed")
+    }
+
+    pub fn timing(&self) -> (bool, u64, u32) {
+        (unsafe { oa_precise(self.host.0.as_ptr()) } != 0,
+            self.guard.watch.longest_ms, self.guard.watch.checks)
+    }
+
+    pub fn reset_metrics(&mut self) {
+        self.guard.watch.longest_ms = 0;
+        self.guard.watch.checks = 0;
+    }
+
+    /// Check again immediately before sending, including after blocking ASHA
+    /// operations. A queued notification retains its original verification time.
+    pub fn verify_output(&mut self) -> Result<(), String> {
+        if let Some(level) = self.guard.read(false)? {
+            self.guard.pending = Some(level);
         }
-        if self.guard.confirmed.elapsed() > GUARD_TIMEOUT {
-            // A long Bluetooth operation could have blocked the worker.
-            match self.guard.read(false) {
-                Ok(Some(level)) => self.guard.pending = Some(level),
-                Ok(None) => {}
-                Err(_) => return false,
-            }
-        }
-        self.guard.confirmed.elapsed() <= GUARD_TIMEOUT
+        self.guard.ensure(&self.host)
     }
 
     /// Start each ASHA sequence at a clean predictor and filter state.

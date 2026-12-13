@@ -118,7 +118,7 @@ static HACCEL keys;
 static int selectedTab;
 static BOOL canImport;
 enum { CAN_ACT=1, BUSY=2, MUTED_AUDIO=4, CAN_SWITCH=8, PHONE_ACTIVE=16,
-       STARTING=32, NEEDS_PAIR=64, LOW_POWER=128 };
+       STARTING=32, NEEDS_PAIR=64, LOW_POWER=128, PHONE_BLOCKED=512 };
 static void showQuick(void);
 static UINT taskbarCreated;
 static ITaskbarList3 *taskbar;
@@ -310,9 +310,10 @@ static void prepareMenu(HMENU menu){
         ModifyMenu(menu,CMD_MUTE,MF_BYCOMMAND|MF_STRING,CMD_MUTE,
             (stateFlags&MUTED_AUDIO)?L"&Unmute hearing aids\tCtrl+M":L"&Mute hearing aids\tCtrl+M");
         ModifyMenu(menu,CMD_PHONE,MF_BYCOMMAND|MF_STRING,CMD_PHONE,
-            (stateFlags&PHONE_ACTIVE)?L"&Resume on PC":L"&Release to phone");
+        (stateFlags&PHONE_BLOCKED)?L"&Use PC once...":(stateFlags&PHONE_ACTIVE)?L"&Resume on PC":L"&Release to phone");
         enableItem(menu,CMD_PRIMARY,stateFlags&CAN_ACT);
         enableItem(menu,CMD_PHONE,stateFlags&CAN_SWITCH);
+        enableItem(menu,CMD_RETRY_PHONE,(stateFlags&PHONE_BLOCKED)&&(stateFlags&CAN_SWITCH));
     }
     if(GetMenuState(menu,CMD_UNDO,MF_BYCOMMAND)!=(UINT)-1){
         HWND edit=editField();
@@ -343,7 +344,7 @@ static void menuAction(UINT id){
             MessageBox(mainPage.hwnd,L"Open README.txt in the OpenASHA Native folder.",L"User guide",MB_OK|MB_ICONINFORMATION);
     }else if(id==CMD_ABOUT){
         modal=TRUE;
-        ShellAbout(mainPage.hwnd,L"OpenASHA Native",L"Version " APP_VERSION L" preview\nASHA playback for Windows 11\nMIT license  ·  See THIRD_PARTY.txt for credits.",
+        ShellAbout(mainPage.hwnd,L"OpenASHA Native",L"Version " APP_VERSION L"\nASHA playback for Windows 11\nMIT license  ·  See THIRD_PARTY.txt for credits.",
             LoadIcon(instance,MAKEINTRESOURCE(101)));
         modal=FALSE;
     }else if(id<100){
@@ -374,9 +375,11 @@ static void showMenu(POINT pt,BOOL fromTray){
     SetMenuDefaultItem(menu,CMD_QUICK,FALSE);
     AppendMenu(menu,(captured&CAN_ACT)?MF_STRING:MF_GRAYED,CMD_PRIMARY,primary);
     AppendMenu(menu,MF_STRING,CMD_MUTE,(captured&MUTED_AUDIO)?L"&Unmute hearing aids":L"&Mute hearing aids");
-    if(captured&CAN_SWITCH)AppendMenu(menu,MF_STRING,CMD_PHONE,(captured&PHONE_ACTIVE)?L"&Resume on PC":L"&Release to phone");
+    if((captured&CAN_SWITCH)&&(captured&PHONE_BLOCKED))AppendMenu(menu,MF_STRING,CMD_RETRY_PHONE,L"&Retry iPhone");
+    if(captured&CAN_SWITCH)AppendMenu(menu,MF_STRING,CMD_PHONE,(captured&PHONE_BLOCKED)?L"&Use PC once...":(captured&PHONE_ACTIVE)?L"&Resume on PC":L"&Release to phone");
     AppendMenu(menu,MF_SEPARATOR,0,NULL);
     AppendMenu(menu,MF_STRING,CMD_SETS,L"&Hearing aids");
+    AppendMenu(menu,MF_STRING,CMD_IPHONE,L"&iPhone priority...");
     AppendMenu(menu,MF_STRING,CMD_SETTINGS,L"&Settings");
     AppendMenu(menu,MF_SEPARATOR,0,NULL);
     AppendMenu(menu,MF_STRING,EXIT_APP,L"E&xit OpenASHA");

@@ -44,6 +44,73 @@ int __cdecl oa_radio_check(void) {
     return (int)check_driver(CheckWindows);
 }
 
+int __cdecl oa_radio_stranded(void) {
+    int rc = oa_radio_check();
+    if (rc != ERROR_DEVICE_NOT_AVAILABLE) return rc ? rc : ERROR_INVALID_STATE;
+    return (int)check_driver(CheckOwned);
+}
+
+static DWORD recovery_image(HMODULE *image) {
+    *image = NULL;
+    ServicePaths paths;
+    DWORD rc = service_paths(&paths);
+    if (rc) return rc;
+    // Old services ignore arguments and always try to acquire a lease.
+    // Inspect resources only, keeping the image locked through the start.
+    HMODULE data = LoadLibraryExW(paths.exe, NULL,
+        LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE | LOAD_LIBRARY_AS_IMAGE_RESOURCE);
+    if (!data) return failure();
+    static const char tag[] = "OpenASHA.restore-owned.v1";
+    HRSRC resource = FindResourceW(data, MAKEINTRESOURCEW(OA_RECOVERY_RESOURCE), RT_RCDATA);
+    HGLOBAL loaded = resource ? LoadResource(data, resource) : NULL;
+    const void *bytes = loaded ? LockResource(loaded) : NULL;
+    if (!bytes || SizeofResource(data, resource) != sizeof tag - 1 ||
+        memcmp(bytes, tag, sizeof tag - 1)) {
+        FreeLibrary(data);
+        return resource ? ERROR_INVALID_DATA : ERROR_REVISION_MISMATCH;
+    }
+    *image = data;
+    return ERROR_SUCCESS;
+}
+
+static DWORD restore_owned(void) {
+    DWORD rc = (DWORD)oa_radio_check();
+    if (rc != ERROR_DEVICE_NOT_AVAILABLE) return rc;
+    rc = check_driver(CheckOwned);
+    if (rc) return rc;
+    HMODULE data;
+    rc = recovery_image(&data);
+    if (rc) return rc;
+    SC_HANDLE handle = NULL;
+    if (!rc) rc = open_broker(&handle);
+    LPCWSTR args[] = {OA_RESTORE_ONLY};
+    if (!rc && !StartServiceW(handle, 1, args)) rc = failure();
+    FreeLibrary(data);
+    ULONGLONG deadline = GetTickCount64()+40000;
+    while (!rc) {
+        SERVICE_STATUS_PROCESS state;
+        rc = query(handle, &state);
+        if (rc) break;
+        if (state.dwCurrentState == SERVICE_STOPPED) {
+            rc = state.dwWin32ExitCode ? state.dwWin32ExitCode : check_driver(CheckWindows);
+            break;
+        }
+        // No control messages. A running lease belongs to somebody else.
+        if (state.dwCurrentState == SERVICE_RUNNING) { rc = ERROR_BUSY; break; }
+        if (GetTickCount64() >= deadline) { rc = ERROR_TIMEOUT; break; }
+        Sleep(100);
+    }
+    if (handle) CloseServiceHandle(handle);
+    return rc;
+}
+
+int __cdecl oa_radio_recover(void) {
+    AcquireSRWLockExclusive(&gate);
+    DWORD rc = lease ? ERROR_BUSY : restore_owned();
+    ReleaseSRWLockExclusive(&gate);
+    return (int)rc;
+}
+
 static DWORD command(DWORD code) {
     SERVICE_STATUS info;
     return ControlService(lease, code, &info) ? ERROR_SUCCESS : failure();
@@ -173,6 +240,19 @@ static DWORD elevate(const WCHAR *operation) {
 
 int __cdecl oa_radio_setup(void) {
     int rc = oa_radio_check();
+    if (!rc) {
+        // Explicit setup only. Neither startup nor a failed connection may
+        // elevate. Never replace a helper that already supports recovery.
+        HMODULE image;
+        DWORD status = recovery_image(&image);
+        if (!status) FreeLibrary(image);
+        if (status != ERROR_REVISION_MISMATCH) return (int)status;
+        status = elevate(L"upgrade");
+        if (status) return (int)status;
+        status = recovery_image(&image);
+        if (!status) FreeLibrary(image);
+        return status ? (int)status : oa_radio_check();
+    }
     if (rc != ERROR_SERVICE_DOES_NOT_EXIST) return rc;
     Binding supported;
     DWORD result = detect_device(&supported);

@@ -37,6 +37,9 @@ pub const UNINSTALL: i32 = 44;
 pub const QUICK: i32 = 45;
 pub const TASKBAR: i32 = 46;
 pub const RENAME: i32 = 47;
+pub const XBOX: i32 = 48;
+pub const RETRY_PHONE: i32 = 49;
+pub const CHECK_PHONE: i32 = 54;
 pub const OFF: i32 = 1;
 pub const CONNECTED: i32 = 3;
 pub const WORKING: i32 = 4;
@@ -54,7 +57,7 @@ const REG: i32 = 0;
 const CTA: i32 = 1;
 const CHOSEN: i32 = 2;
 extern "C" {
-    pub fn oa_init() -> i32;
+    pub fn oa_init(quiet_duplicate: i32) -> i32;
     pub fn oa_destroy();
     pub fn oa_wait(value: *mut i32) -> i32;
     pub fn oa_display(mode: i32);
@@ -185,11 +188,12 @@ impl App {
             | (switching as i32) << 5
             | (self.pair().is_none() as i32) << 6
             | (self.low_power() as i32) << 7
+            | (self.phone_blocked as i32) << 9
     }
     fn color(&self) -> i32 {
         if self.error.is_some() {
             ERROR
-        } else if self.stopping || self.low_power() {
+        } else if self.stopping || self.low_power() || self.phone_blocked {
             WORKING
         } else if self.released {
             BLUE
@@ -206,6 +210,8 @@ impl App {
             "Needs attention"
         } else if self.stopping {
             "Restoring Bluetooth…"
+        } else if self.phone_blocked {
+            "iPhone control unavailable"
         } else if self.released {
             "Released to phone"
         } else {
@@ -228,6 +234,15 @@ impl App {
         }
     }
     fn buttons(&self, x: i32, y: i32, w: i32) {
+        if self.phone_blocked {
+            let stop = if w > 350 { 112 } else { 70 };
+            let retry = (w - stop - 16) / 2;
+            let pc = stop + retry + 16;
+            btn(PRIMARY, x, y, stop, REG, self.interruptible(), self.primary_label());
+            btn(RETRY_PHONE, x + stop + 8, y, retry, CTA, !self.stopping, "Retry iPhone");
+            btn(RELEASE, x + pc, y, w - pc, REG, !self.stopping, "Use PC once");
+            return;
+        }
         let second = self.ready || self.released;
         btn(
             PRIMARY,
@@ -456,12 +471,15 @@ impl App {
         label(24, 21, 360, 42, TITLE, TEXT, BG, 0, self.pair_name());
         outside(SETTINGS, 400, 21, 128, REG, true, "Settings");
         card(24, 80, 504, 254);
-        self.status_line(44, 98, 464);
+        self.status_line(44, 98, 296);
+        btn(PHONE, 350, 89, 158, REG, true, "iPhone priority");
         self.batteries(44, 136, 464);
         self.volume_row(44, 181, 464);
         self.buttons(44, 272, 464);
-        let desc = if self.released {
-            "Your phone has audio. Choose Resume on PC to switch back."
+        let desc = if self.phone_blocked {
+            "Retry to connect, or pause your phone and choose Use PC once."
+        } else if self.released {
+            "Play on Windows or choose Resume on PC to reconnect."
         } else if self.ready {
             "Pause audio before stopping. Sound may return to the speakers."
         } else if self.options.wait {
@@ -475,7 +493,7 @@ impl App {
     fn settings(&self) -> i32 {
         label(24, 18, 326, 42, TITLE, TEXT, BG, 0, "Settings");
         outside(HOME, 400, 18, 128, REG, true, "Done");
-        card(24, 76, 504, 180);
+        card(24, 76, 504, 217);
         label(42, 88, 455, 24, SUB, TEXT, PANEL, 0, "At sign-in");
         for (n, s) in ["Dashboard", "Tray only", "Off"].iter().enumerate() {
             let mode = [1, 2, 0][n];
@@ -503,22 +521,23 @@ impl App {
             !self.busy(),
             "Wait for Windows audio",
         );
-        card(24, 268, 504, 121);
-        label(42, 280, 454, 24, SUB, TEXT, PANEL, 0, "Taskbar and tray");
-        check(MIN, 307, self.options.tray, true, "Minimize to tray");
+        check(XBOX, 246, self.xbox, self.startup > 0 || self.xbox, "Xbox mode sign-in task");
+        card(24, 305, 504, 121);
+        label(42, 317, 454, 24, SUB, TEXT, PANEL, 0, "Taskbar and tray");
+        check(MIN, 344, self.options.tray, true, "Minimize to tray");
         check(
             CLOSE,
-            344,
+            381,
             self.options.exit,
             true,
             "Stop and exit when the window closes",
         );
-        outside(SETS, 24, 405, 247, REG, true, "Hearing aids");
-        outside(PHONE, 281, 405, 247, REG, true, "iPhone priority");
+        outside(SETS, 24, 442, 247, REG, true, "Hearing aids");
+        outside(PHONE, 281, 442, 247, REG, true, "iPhone priority");
         if unsafe { oa_desktop_state() } & 1 == 0 {
             label(
                 24,
-                461,
+                498,
                 504,
                 32,
                 SMALL,
@@ -527,9 +546,9 @@ impl App {
                 0,
                 "Waiting for the tray. Use the taskbar for now.",
             );
-            return 493;
+            return 530;
         }
-        447
+        484
     }
     fn sets(&self) -> i32 {
         label(24, 18, 348, 42, TITLE, TEXT, BG, 0, "Hearing aids");
@@ -548,7 +567,7 @@ impl App {
         if self.pairs.is_empty() {
             card(24, y, 504, 120);
             label(44, y + 16, 460, 24, SUB, TEXT, PANEL, 0, "No saved pairs");
-            note(44,y+52,460,53,"You can copy encrypted pairings from the installed OpenASHA app without entering pairing mode.");
+            note(44,y+52,460,53,"Import saved pairs from OpenASHA 0.1.x without pairing again.");
             y += 120;
         }
         for (n, p) in self.pairs.iter().skip(self.offset).take(SIZE).enumerate() {
@@ -621,7 +640,7 @@ impl App {
             465,
             "Calls use the microphone selected in Windows Sound.",
         );
-        card(24, 195, 504, 200);
+        card(24, 195, 504, 246);
         label(42, 207, 465, 24, SUB, TEXT, PANEL, 0, "Audio delivery");
         let stats = &self.stats;
         for (n, value) in ["Ear", "Sent", "With audio", "Missed", "Peak"]
@@ -657,9 +676,18 @@ impl App {
                 stats.gaps, stats.empty, stats.dropped
             ),
         );
-        label(26,409,497,48,SMALL,OFF,BG,3,"Sent counts frames submitted to the radio. With audio counts frames with nonzero samples. Only you can confirm what you hear.");
-        outside(HOME, 24, 466, 504, REG, true, "Back to playback");
-        let mut y = 523;
+        small(42, 374, 463, &format!(
+            "Mute check gap {} ms   ·   Rechecks {}   ·   Mono frames {}",
+            stats.guard_ms, stats.rechecks, stats.mono_frames
+        ));
+        let scheduling = if stats.mmcss { "Audio" } else { "Default" };
+        let timer = if stats.precise { "Precise" } else { "Standard" };
+        small(42, 399, 463, &format!(
+            "{} scheduling   ·   {} timer   ·   Gaps ≥30 ms {}",
+            scheduling, timer, stats.late
+        ));
+        outside(HOME, 24, 457, 504, REG, true, "Back to playback");
+        let mut y = 514;
         for (side, info) in self.details.iter().enumerate() {
             if info.is_empty() && self.signal[side].is_none() {
                 continue;
@@ -713,7 +741,7 @@ impl App {
             0,
             "Find a left and right aid",
         );
-        note(44,137,458,90,"Put both aids in pairing mode near this PC. Scanning will briefly pause other Bluetooth devices. You can review the pair and choose a name before pairing.");
+        note(44,137,458,90,"Put both aids in pairing mode near this PC. Scanning temporarily disconnects other Bluetooth devices on this radio.");
         btn(SETS, 44, 236, 190, REG, !self.busy(), "Back");
         let running = self.busy();
         btn(
@@ -825,7 +853,8 @@ impl App {
         369
     }
     fn phone_page(&self) -> i32 {
-        title(20, "iPhone priority");
+        label(24, 20, 326, 42, TITLE, TEXT, BG, 0, "iPhone priority");
+        outside(HOME, 400, 20, 128, REG, true, "Done");
         let pinned = self.phone_path().is_file();
         card(24, 76, 504, 234);
         label(
@@ -838,17 +867,35 @@ impl App {
             PANEL,
             0,
             if pinned {
-                "Priority is on"
+                if self.phone_blocked { "iPhone unavailable" } else { "Priority is on" }
             } else {
                 "Switch between phone and PC"
             },
         );
-        note(44,140,460,84,"OpenASHA can pause media on a paired iPhone before connecting. Choose Release to phone to return. This does not answer calls or start phone playback.");
+        let description = if self.phone_blocked {
+            "Check Bluetooth on your iPhone, then retry. Connecting may pause iPhone audio."
+        } else if self.ready {
+            "Select Release to phone on the playback screen to switch back. Stop listening to change priority."
+        } else if self.busy() {
+            self.summary()
+        } else if pinned {
+            "Connecting can pause iPhone audio. Check iPhone tests the connection without pausing playback."
+        } else {
+            "Pair your iPhone in Windows to let OpenASHA pause media when you connect."
+        };
+        note(44,140,460,84,description);
+        if pinned {
+            if self.phone_blocked {
+                btn(RETRY_PHONE, 44, 245, 226, CTA, !self.stopping, "Retry iPhone");
+            } else {
+                btn(CHECK_PHONE, 44, 245, 226, CTA, !self.busy(), "Check iPhone");
+            }
+        }
         btn(
             FIND_PHONE,
-            44,
+            if pinned { 282 } else { 44 },
             245,
-            464,
+            if pinned { 226 } else { 464 },
             REG,
             !self.busy(),
             if pinned {
@@ -857,7 +904,7 @@ impl App {
                 "Find paired iPhone"
             },
         );
-        if let Some((_, name)) = &self.candidate {
+        if let Some((_, name)) = self.candidate.as_ref().filter(|_| !pinned) {
             card(24, 324, 504, 123);
             label(44, 337, 460, 27, SUB, TEXT, PANEL, 0, name);
             btn(
@@ -867,17 +914,17 @@ impl App {
                 464,
                 CTA,
                 !self.busy(),
-                "Test Pause and enable",
+                "Pause and enable",
             );
+            return 447;
         }
-        outside(SETTINGS, 24, 464, 244, REG, true, "Back to settings");
-        509
+        310
     }
     fn recovery(&self) -> i32 {
         title(20, "Setup and recovery");
         card(24, 76, 504, 165);
         label(44, 91, 462, 26, SUB, TEXT, PANEL, 0, "Check this PC");
-        note(44,128,462,50,"Check the audio output, radio and existing helper without switching Bluetooth or playing audio.");
+        note(44,128,462,50,"Check the audio output, Bluetooth adapter and helper.");
         btn(VERIFY, 44, 183, 464, CTA, !self.busy(), "Run checks");
         card(24, 254, 504, 159);
         label(44, 268, 460, 26, SUB, TEXT, PANEL, 0, "Bluetooth helper");

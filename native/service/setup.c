@@ -115,14 +115,69 @@ static DWORD remove_native(const ServicePaths *paths, SC_HANDLE service, const W
     DWORD length;
     if (!QueryServiceConfigW(service, &data.config, sizeof data, &length)) return failure();
     if (_wcsicmp(command, data.config.lpBinaryPathName)) return ERROR_INVALID_DATA;
+    WCHAR previous[MAX_PATH];
+    if (FAILED(StringCchPrintfW(previous, MAX_PATH, L"%s\\radio-service.previous", paths->folder)))
+        return ERROR_FILENAME_EXCED_RANGE;
+    DWORD prior = GetFileAttributesW(previous);
+    if (prior == INVALID_FILE_ATTRIBUTES) {
+        if (GetLastError() != ERROR_FILE_NOT_FOUND) return failure();
+    } else if (prior & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)) {
+        return ERROR_INVALID_DATA;
+    }
     if (!DeleteService(service)) return failure();
     // Once marked for deletion the broker can no longer start. Close the
     // file before deleting it, so its parent can be removed immediately.
     CloseHandle(*lock);
     *lock = INVALID_HANDLE_VALUE;
+    if (prior != INVALID_FILE_ATTRIBUTES && !DeleteFileW(previous)) return failure();
     if (!DeleteFileW(paths->exe) || !DeleteFileW(paths->binding) ||
         !DeleteFileW(marker) || !RemoveDirectoryW(paths->folder)) return failure();
     return ERROR_SUCCESS;
+}
+
+// One-time, same-account migration of an idle helper. The binding is held
+// exclusively by the caller. No executable path comes from the command line.
+static DWORD replace_helper(const ServicePaths *paths, SC_HANDLE service, const WCHAR *command,
+                            const WCHAR *sid, const Binding *binding, bool rollback) {
+    union { QUERY_SERVICE_CONFIGW config; BYTE bytes[8192]; } data;
+    DWORD length;
+    if (!QueryServiceConfigW(service, &data.config, sizeof data, &length)) return failure();
+    if (_wcsicmp(command, data.config.lpBinaryPathName) ||
+        data.config.dwServiceType != SERVICE_WIN32_OWN_PROCESS ||
+        data.config.dwStartType != SERVICE_DEMAND_START ||
+        _wcsicmp(data.config.lpServiceStartName, L"LocalSystem")) return ERROR_INVALID_DATA;
+    if (device_action(binding, CheckWindows) && device_action(binding, CheckOwned))
+        return ERROR_DEVICE_NOT_AVAILABLE;
+    WCHAR staged[MAX_PATH], previous[MAX_PATH];
+    if (FAILED(StringCchPrintfW(staged, MAX_PATH, L"%s\\radio-service.staging", paths->folder)) ||
+        FAILED(StringCchPrintfW(previous, MAX_PATH, L"%s\\radio-service.previous", paths->folder)))
+        return ERROR_FILENAME_EXCED_RANGE;
+    DWORD attr = GetFileAttributesW(paths->exe);
+    if (attr == INVALID_FILE_ATTRIBUTES || (attr & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))
+        return ERROR_INVALID_DATA;
+    if (rollback) {
+        attr = GetFileAttributesW(previous);
+        if (attr == INVALID_FILE_ATTRIBUTES || (attr & (FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)))
+            return ERROR_INVALID_DATA;
+        return MoveFileExW(previous, paths->exe, MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)
+            ? ERROR_SUCCESS : failure();
+    }
+    PSECURITY_DESCRIPTOR file_acl = NULL;
+    DWORD rc = descriptor(L"O:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FRFX;;;%s)", sid, &file_acl);
+    if (rc) return rc;
+    SECURITY_ATTRIBUTES file = {sizeof file, file_acl, FALSE};
+    rc = install_image(staged, &file);
+    LocalFree(file_acl);
+    if (rc) return rc;
+    // Preserve the old image before the single same-directory rename. Never
+    // overwrite an existing backup. No changes to service rights or startup.
+    if (!CreateHardLinkW(previous, paths->exe, NULL)) rc = failure();
+    else if (!MoveFileExW(staged, paths->exe, MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) {
+        rc = failure();
+        DeleteFileW(previous);
+    }
+    if (rc) DeleteFileW(staged);
+    return rc;
 }
 
 DWORD administer(int argc, WCHAR **argv) {
@@ -134,7 +189,9 @@ DWORD administer(int argc, WCHAR **argv) {
     }
     if (argc != 3 || !admin()) return ERROR_ACCESS_DENIED;
     bool setup = !wcscmp(argv[1], L"setup"), remove_service = !wcscmp(argv[1], L"remove");
-    if (!setup && !remove_service && wcscmp(argv[1], L"restore")) return ERROR_INVALID_PARAMETER;
+    bool rollback = !wcscmp(argv[1], L"rollback");
+    bool updating = rollback || !wcscmp(argv[1], L"upgrade");
+    if (!setup && !remove_service && !updating && wcscmp(argv[1], L"restore")) return ERROR_INVALID_PARAMETER;
     WCHAR sid[192], command[MAX_PATH+3], marker[MAX_PATH];
     DWORD rc = user_sid(sid, ARRAYSIZE(sid));
     if (rc || wcscmp(sid, argv[2])) return ERROR_ACCESS_DENIED;
@@ -147,12 +204,13 @@ DWORD administer(int argc, WCHAR **argv) {
 
     SC_HANDLE scm = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT | (setup ? SC_MANAGER_CREATE_SERVICE : 0));
     if (!scm) return failure();
-    DWORD access = SERVICE_QUERY_STATUS | (remove_service ? SERVICE_QUERY_CONFIG|DELETE : 0);
+    DWORD access = SERVICE_QUERY_STATUS | (remove_service ? SERVICE_QUERY_CONFIG|DELETE : 0)
+                 | (updating ? SERVICE_QUERY_CONFIG : 0);
     SC_HANDLE service = OpenServiceW(scm, OA_SERVICE, access);
     DWORD missing = service ? ERROR_SUCCESS : failure();
     if (!service && missing != ERROR_SERVICE_DOES_NOT_EXIST) rc = missing;
     else if (setup) rc = service ? ERROR_SERVICE_EXISTS : install(scm, &paths, sid, command, marker);
-    else if (remove_service && !service) rc = missing;
+    else if ((remove_service || updating) && !service) rc = missing;
     else {
         SERVICE_STATUS state = {0};
         Binding binding;
@@ -170,7 +228,8 @@ DWORD administer(int argc, WCHAR **argv) {
             if (!QueryServiceStatus(service, &state)) rc = failure();
             else if (state.dwCurrentState != SERVICE_STOPPED) rc = ERROR_BUSY;
         }
-        if (!rc && remove_service) rc = remove_native(&paths, service, command, marker, &binding, &lock);
+        if (!rc && updating) rc = replace_helper(&paths, service, command, sid, &binding, rollback);
+        else if (!rc && remove_service) rc = remove_native(&paths, service, command, marker, &binding, &lock);
         else if (!rc) {
             rc = device_action(&binding, RestoreRadio);
             if (!rc) rc = wait_online(&binding, CheckWindows);

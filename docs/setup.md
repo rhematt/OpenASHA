@@ -4,7 +4,7 @@
 
 ## Choose a package
 
-Use the [0.2.2 preview release](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.2-preview.1). The MSI and ZIP contain the same five application files. Choose one for daily use. Each folder has its own settings and protected records.
+Use the [0.2.3 preview release](https://github.com/rhematt/OpenASHA/releases/tag/v0.2.3-preview.1). The MSI and ZIP contain the same five application files. Choose one for daily use. Each folder has its own settings and protected records.
 
 - **MSI** provides a per-user wizard, a Start menu entry named **OpenASHA Native**, repair and uninstall. Its default location is `%LOCALAPPDATA%\Programs\OpenASHA Native`.
 - **ZIP** is portable. Extract it into a writable folder and keep all five files together. Moving the folder can break sign-in. Turn off startup before moving and set it again afterward.
@@ -49,12 +49,13 @@ This applies to Windows 11 gaming handhelds. It does not install software on an 
 2. Under **At sign-in**, choose **Dashboard**. Leave **Minimize to tray** unchecked to find the window in Task View. Choose **Tray only** if a visible dashboard is unnecessary.
 3. Enable **Connect on startup** for the selected pair. Leave **Wait for Windows audio** unchecked for immediate connection. Enable it to postpone the radio switch until Windows produces sound. System alerts can also trigger it.
 4. Open **Settings → Windows startup apps**. In Windows **Apps → Startup**, set **OpenASHA Native** to **Start at log in** when Xbox mode offers that choice. A normal desktop startup shortcut alone may defer launch until the desktop opens. See [Microsoft's Xbox mode startup guidance](https://support.microsoft.com/en-us/servicing/os/windows/docs/2025/10/windows-gaming-full-screen-experience).
-5. At the next normal sign-in, open Task View before switching to the desktop. Check for one dashboard and the expected connection state. Verify audio with familiar content. If the application starts twice, check both editions and any portable copies.
+5. If the shortcut waits for the desktop, enable **Xbox mode sign-in task** in OpenASHA. It starts the same app eight seconds after sign-in under your account, including on battery power. Selecting **Off** removes the task and shortcut.
+6. At the next normal sign-in, open Task View before switching to the desktop. Check for one dashboard and the expected connection state. Verify audio with familiar content. If the application starts twice, check both editions and any portable copies.
 
 **Stop** ends the current session. Launching again can reconnect automatically. For a session without automatic connection, exit the running app and start the installed executable with `--setup`.
 
 ## Update or remove
 
-Exit through **File → Exit OpenASHA** before an update. Install the newer native MSI over the existing native edition. For ZIP updates, replace the five distributed files while preserving the private `build\exclusive` folder. Avoid mixing executables from two versions.
+Exit through **File → Exit OpenASHA** before an update. Install the newer native MSI over the existing native edition. For ZIP updates, replace the five distributed files while preserving the private `build\exclusive` folder. Keep the app and bundled helper from the same package. After upgrading, choose **Help → Setup and recovery → Set up helper**. This updates an idle helper that lacks restart recovery after administrator approval. If Windows Bluetooth is unavailable, choose **Restore Bluetooth** first. See [rollback](../native/service/README.md#restart-recovery).
 
 For removal, set **At sign-in → Off**, stop playback and wait for Bluetooth to return. Remove a native-owned helper through **Help → Setup and recovery** only if no other edition uses it. Then exit and uninstall the MSI through Installed apps. Portable users can remove their folder after backing up any needed records. See [radio service ownership](../native/service/README.md#maintenance-and-recovery).

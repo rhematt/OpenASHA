@@ -1,6 +1,6 @@
 [package]
 name = "openasha"
-version = "0.2.2"
+version = "0.2.3-preview.1"
 edition = "2021"
 publish = false
 license = "MIT"
@@ -17,7 +17,9 @@ windows = { version = "0.58.0", features = [
     "Devices_Bluetooth_GenericAttributeProfile", "Devices_Enumeration", "Foundation_Collections",
     "Media_Control", "Storage_Streams", "Security_Cryptography_DataProtection",
     "Win32_System_WinRT", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
-    "Win32_System_Threading", "Win32_Security", "Win32_Storage_FileSystem"
+    "Win32_System_Threading", "Win32_Security", "Win32_Storage_FileSystem",
+    "Win32_System_TaskScheduler", "Win32_System_Ole", "Win32_System_Variant",
+    "Win32_Security_Authorization", "Win32_System_Memory"
 ] }
 
 [build-dependencies]

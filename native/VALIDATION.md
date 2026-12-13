@@ -1,5 +1,18 @@
 # Native preview validation
 
+## 0.2.3 preview 1
+
+On a Windows 11 x64 handheld with the supported MediaTek adapter and two Oticon Real 1 aids, the development builds completed these checks.
+
+- After an interrupted shutdown, the adapter remained bound to WinUSB. Updating the idle service preserved its binding and previous executable. The recovery-only path restored the original Windows driver and cleared the temporary interface registration.
+- The listener reached both aids after checking the saved Apple Media Service. Both battery readings appeared. Switching to the phone released the radio and restored Windows Bluetooth.
+- The restored and maximized dashboard displayed distinct battery labels and a single volume percentage. Hidden window tests covered 64 combinations of layout, state and display scale.
+- Isolated tests exercised early shutdown, stale bindings, service races, failed recovery, phone retry and cancellation.
+
+Release checks compared all five staged files against the embedded MSI cabinet and portable ZIP by SHA-256. Both versions matched. The MSI has a new product code, the existing upgrade code and the Signature table. Ten offline checks passed, including 128 hidden window layout cases. A resource check distinguished the packaged helper and an installed recovery-capable helper from an older image.
+
+The hardware checks used development builds. The packaged MSI upgrade, repair and removal, the in-app helper upgrade prompt, a full reboot during playback and automatic return from the phone in Xbox mode still need independent verification.
+
 ## Installation and migration in 0.2.2
 
 On 12 December 2026, the 0.2.1 MSI failed with return code 1603 and error 2228 during AppSearch. The package omitted the Signature table. Version 0.2.2 adds the empty table required for a registry-only search. In a Windows Installer session, AppSearch found Windows build 26300. LaunchConditions, CostInitialize, FileCost and CostFinalize all completed successfully.

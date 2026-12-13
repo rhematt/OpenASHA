@@ -13,6 +13,8 @@
 #define OA_SERVICE L"OpenASHA.Radio"
 #define OA_PROGRAM L"OpenASHA.Radio.exe"
 #define OA_CONTROL_PULSE 128
+#define OA_RESTORE_ONLY L"restore-owned"
+#define OA_RECOVERY_RESOURCE 201
 #define OA_CLIENT_RIGHTS (SERVICE_QUERY_STATUS|SERVICE_START|SERVICE_STOP|SERVICE_USER_DEFINED_CONTROL)
 
 typedef struct {
@@ -27,7 +29,8 @@ typedef struct {
 } Binding;
 
 typedef enum {
-    CheckWindows, CheckExclusive, CheckOEM, CheckWinUSB, TakeRadio, RestoreRadio
+    CheckWindows, CheckExclusive, CheckOEM, CheckWinUSB, TakeRadio, RestoreRadio,
+    CheckOwned, RecoverOwned
 } Operation;
 
 static inline DWORD failure(void) {
