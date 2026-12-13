@@ -2,6 +2,8 @@
 
 OpenASHA streams application audio to two ASHA hearing aids. The Rust application runs as the signed-in user. A C service switches one supported USB Bluetooth function between the original Windows driver and WinUSB. The application implements the Bluetooth LE host while it owns that radio. Other Bluetooth devices using it disconnect.
 
+For the background on ASHA, Windows driver signing and the keyboard tests, see [Why pairing can leave you without sound](windows-audio.md).
+
 ## Playback path
 
 | Stage | Responsibility |
